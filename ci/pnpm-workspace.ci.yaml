@@ -46,3 +46,8 @@ overrides:
   "eslint>minimatch": "^11.0.7"
   "@eslint/config-array>minimatch": "^11.0.7"
   "@typescript-eslint/typescript-estree>minimatch": "^11.0.7"
+  # cross-spawn: >=7.0.0 <7.1.0 の critical（GHSA-ghv9-86vm-4v8m）。7.1.0 で修正。
+  # 親はどれも ^7 を宣言するので、親に限って 7 系のまま下限を上げる
+  "eslint>cross-spawn": "^7.1.0"
+  "cross-env>cross-spawn": "^7.1.0"
+  "dotenv-cli>cross-spawn": "^7.1.0"
