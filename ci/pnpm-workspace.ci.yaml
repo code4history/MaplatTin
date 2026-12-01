@@ -42,6 +42,7 @@ overrides:
   undici: "^8.12.2"
   # eslint の系が引く minimatch: <11.0.1 の medium（GHSA-g3hv-75wg-m249）。修正版は 11 系だけ。
   # glob 10・11 は minimatch 11 と組めないので、全体ではなく eslint の系の親に限って上げる
-  "eslint>minimatch": "^11.0.1"
-  "@eslint/config-array>minimatch": "^11.0.1"
-  "@typescript-eslint/typescript-estree>minimatch": "^11.0.1"
+  # minimatch: >=11.0.0 <=11.0.6 の high（GHSA-cf2h-pxjq-68xw）。11.0.7 で修正。11 系のまま下限を上げる
+  "eslint>minimatch": "^11.0.7"
+  "@eslint/config-array>minimatch": "^11.0.7"
+  "@typescript-eslint/typescript-estree>minimatch": "^11.0.7"
