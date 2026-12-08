@@ -39,8 +39,14 @@ jobs:
       - name: Apply CI-only pnpm config
         run: cp ci/pnpm-workspace.ci.yaml pnpm-workspace.yaml
 
+      # prepare（= build）が未公開の上流 API を型検査で使うため、install の script は止める（ci.yml と同じ。依存の script は link が回す）
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # デモは master の姿を見せるため、試験と同じく開発中の上流 master をつなぐ（ci/README.md）。
+      # この job は秘密を参照しない（Pages は OIDC の id-token で配備する）
+      - name: Link upstream master packages
+        run: node scripts/ci/link-upstreams.mjs
         
       - name: Build demo site
         run: pnpm run build:demo
