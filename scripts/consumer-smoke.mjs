@@ -16,7 +16,7 @@
  * otherwise. The temporary directory stays after a failed run, so it can be inspected.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 const TIME_LIMIT_MS = 300_000;
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const typescriptVersion = JSON.parse(readFileSync(join(packageRoot, 'node_modules/typescript/package.json'), 'utf8')).version;
+const upstreamLinks = JSON.parse(process.env.MAPLAT_CI_UPSTREAM_LINKS || '{}');
 
 const CONSUMER_SOURCE = `import DefaultTin, {
   Tin,
@@ -111,6 +112,7 @@ function pack(destination) {
 function writeConsumer(dir, tinSpec) {
   mkdirSync(dir);
   const dependencies = { '@maplat/tin': tinSpec, typescript: typescriptVersion };
+  for (const [name, source] of Object.entries(upstreamLinks)) dependencies[name] = `file:${source}`;
   const manifest = { name: 'tin-consumer-smoke', private: true, type: 'module', dependencies };
   writeFileSync(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   writeFileSync(join(dir, 'consumer.ts'), CONSUMER_SOURCE);
@@ -129,6 +131,23 @@ const INSTALL = {
 };
 
 /** Runs tsc with one of the configurations and returns its exit code. */
+function linkConsumerUpstreams(dir) {
+  if (Object.keys(upstreamLinks).length === 0) return;
+  const tinRoot = realpathSync(join(dir, 'node_modules/@maplat/tin'));
+  for (const [name, source] of Object.entries(upstreamLinks)) {
+    const parts = name.split('/');
+    const candidates = [
+      join(dir, 'node_modules', ...parts),
+      join(dirname(tinRoot), ...parts.slice(1)),
+    ];
+    for (const target of new Set(candidates)) {
+      mkdirSync(dirname(target), { recursive: true });
+      rmSync(target, { recursive: true, force: true });
+      symlinkSync(source, target, 'dir');
+    }
+  }
+}
+
 function typecheck(dir, resolution) {
   const tsc = join(dir, 'node_modules/typescript/bin/tsc');
   const result = spawnSync(process.execPath, [tsc, '-p', `tsconfig.${resolution}.json`], {
@@ -173,6 +192,7 @@ function main() {
       const dir = join(root, manager);
       writeConsumer(dir, tinSpec);
       INSTALL[manager](dir);
+      linkConsumerUpstreams(dir);
       for (const moduleResolution of Object.keys(TSCONFIGS)) {
         console.error(`consumer-smoke: ${manager} / ${moduleResolution}`);
         cases.push({ manager, moduleResolution, exit: typecheck(dir, moduleResolution) });

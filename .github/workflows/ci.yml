@@ -41,7 +41,10 @@ jobs:
         run: cp ci/pnpm-workspace.ci.yaml pnpm-workspace.yaml
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --ignore-scripts
+
+      - name: Link upstream master packages
+        run: node scripts/ci/link-upstreams.mjs
         
       - name: Run lint
         run: pnpm run lint
