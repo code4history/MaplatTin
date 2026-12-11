@@ -287,7 +287,7 @@ pnpm lint          # リンター/フォーマッター (ESLint/Prettier) を実
 > `package.json` の `engines` フィールドから自動抽出（特定のリリースに紐づく値）。
 
 - Node.js: `>=20.0.0`（GitHub Actions で検証済みの LTS）
-- pnpm: `>=9.0.0`（必須・`package.json` で pnpm を強制）
+- pnpm: 12 系（必須・`package.json` で pnpm を強制。CI も 12 系に固定している）
 
 <!-- SECTION 7 Peer Dependencies: 省略（OpenLayers 依存なし） -->
 

@@ -299,7 +299,7 @@ Test coverage:
 > Derived from the `engines` field in `package.json` (release-dependent).
 
 - Node.js: `>=20.0.0` (LTS tested via GitHub Actions)
-- pnpm: `>=9.0.0` (required; `package.json` enforces pnpm)
+- pnpm: 12.x (required; `package.json` enforces pnpm, and CI is pinned to 12.x)
 
 <!-- SECTION 7 Peer Dependencies: omitted (no OpenLayers dependency) -->
 
