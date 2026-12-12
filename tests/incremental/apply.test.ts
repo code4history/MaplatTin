@@ -118,6 +118,8 @@ describe("applyEdits", () => {
     expect([...tin.incrementalMesh!.mesh.triangles.keys()]).toEqual(tin.getCompiled().tins_points[0].map((_, i) => i));
     const rnd = random(42);
     const counts = { local: 0, full: 0 } as Record<string, number>;
+    // strict の網でだけ確かめる断言が、実際に何回確かめたか（0 回で素通りしていないか）
+    let strictChecks = 0;
     const reasons: Record<string, number> = {};
     let nextPoint = 5_000;
     let nextEdge = 9_000;
@@ -166,7 +168,10 @@ describe("applyEdits", () => {
         expect(patch.boundaryStale).toBe(true);
         expect(tin.incrementalMesh).toBe(model);
         // 局所更新は、strict の網を strict のまま保つ（strict_error は、全部組み直しへ落ちた結果としてだけ現れる）
-        if (wasStrict) expect(patch.strict_status).toBe("strict");
+        if (wasStrict) {
+          expect(patch.strict_status).toBe("strict");
+          strictChecks++;
+        }
         display.apply(patch);
         // 差し替えた範囲の外接矩形は、増えた三角形と動いた頂点を含む
         for (const { vertices } of patch.addedTriangles ?? []) {
@@ -200,6 +205,7 @@ describe("applyEdits", () => {
     }
     expect(tin.points).toEqual(compiled.points);
     expect(tin.edges).toEqual(compiled.edges);
+    expect(strictChecks, "strict の網の局所更新を 1 回も確かめていない").toBeGreaterThan(0);
 
     // T5: 清書（updateTin）は、同じ入力を新しい Tin で組んだ結果と 1 ビットも違わない
     const expected = rebuilt(options, tin);
@@ -427,6 +433,8 @@ describe("applyEdits: 帯に触れる編集（スイッチ incrementalBand）", 
       display.reset(tin.incrementalMesh!);
       const rnd = random(11);
       const counts = { local: 0, band: 0, full: 0 };
+      // strict の網でだけ確かめる断言が、実際に何回確かめたか（0 回で素通りしていないか）
+      let strictChecks = 0;
       const reasons: Record<string, number> = {};
       let nextPoint = 50_000;
       const times: number[] = [];
@@ -475,8 +483,12 @@ describe("applyEdits: 帯に触れる編集（スイッチ incrementalBand）", 
         if (patch.mode === "local") {
           if (patch.centroid) counts.band++;
           else counts.local++;
-          expect(patch.boundaryStale).toBe(!patch.centroid && (patch.boundaryStale as boolean));
-          if (wasStrict) expect(patch.strict_status).toBe("strict");
+          // 帯を差し替えた（centroid のある）局所更新は、凸包を作り直したので boundaryStale にしない
+          if (patch.centroid) expect(patch.boundaryStale).toBeFalsy();
+          if (wasStrict) {
+            expect(patch.strict_status).toBe("strict");
+            strictChecks++;
+          }
           display.apply(patch);
         } else {
           counts.full++;
@@ -497,6 +509,7 @@ describe("applyEdits: 帯に触れる編集（スイッチ incrementalBand）", 
           ` 帯を差し替えた編集の時間の中央値 ${times[Math.floor(times.length / 2)]?.toFixed(2)} ms・最大 ${times.at(-1)?.toFixed(2)} ms`
       );
       expect(counts.band).toBeGreaterThan(name.startsWith("naramachi") ? 0 : 10);
+      expect(strictChecks, `${name}: strict の網の局所更新を 1 回も確かめていない`).toBeGreaterThan(0);
       if (!tin.incrementalMesh) continue;
       // T5: 清書は、同じ入力を新しい Tin で組んだ結果と同じ
       const expected = rebuilt(options, tin);

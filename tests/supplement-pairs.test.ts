@@ -1,7 +1,4 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { booleanPointInPolygon, convex, featureCollection, point, polygon } from "@turf/turf";
 import { describe, expect, it } from "vitest";
 import { Transform, type WorldFile } from "@maplat/transform";
@@ -157,7 +154,11 @@ describe("supplementPairs: false と、外れた辺が無い場合", () => {
       "strictMode=%s: 補完点が無いなら、既定でも #91 の getCompiled() と一致する",
       (mode) => {
         const tin = cachedFixture(name, mode);
-        if (tin.supplementPairs.length > 0) return;
+        if (tin.supplementPairs.length > 0) {
+          // 補完点がある入力は #91 と一致しない。代わりに、補完点が compiled に漏れなく載ることを確かめる（素通りさせない）
+          expect(tin.getCompiled().supplementPairs).toHaveLength(tin.supplementPairs.length);
+          return;
+        }
         expect(tin.getCompiled().supplementPairs).toBeUndefined();
         expect(digest(tin.getCompiled())).toBe(baseline.v3[`${name}:${mode}` as keyof typeof baseline.v3]);
       },
@@ -461,16 +462,14 @@ describe("V2", () => {
   });
 });
 
-// 受け入れ条件 11: Transform で読める（公開済みの 1.1.0 と、node_modules の版の両方）
-const PUBLISHED = resolve(
-  import.meta.dirname,
-  "../node_modules/.pnpm/@maplat+transform@1.1.0/node_modules/@maplat/transform/dist/maplat_transform.js"
-);
+// 受け入れ条件 11: Transform で読める（公開済みの 1.1.0 と、node_modules の版の両方）。
+// 1.1.0 は devDependencies の別名（@maplat/transform-1.1.0）で入れる。無ければ import が失敗して試験が落ちる
+// （以前は .pnpm の中のパスを決め打ちし、無いと素通りしていた）
 const transformers: [string, () => Promise<typeof Transform>][] = [
   ["node_modules の @maplat/transform", async () => Transform],
   [
     "公開済みの @maplat/transform 1.1.0",
-    async () => (await import(/* @vite-ignore */ pathToFileURL(PUBLISHED).href)).Transform
+    async () => (await import("@maplat/transform-1.1.0")).Transform as unknown as typeof Transform
   ]
 ];
 
@@ -479,8 +478,7 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bu
   (name) => {
     it.each(transformers)(
       "%s: 補完点を含む三角形の中の点で、Tin との差が 1e-6 以下、往復の差が 1e-6 画素以下",
-      async (label, load) => {
-        if (label.startsWith("公開済み") && !existsSync(PUBLISHED)) return;
+      async (_label, load) => {
         const tin = cachedFixture(name, Tin.MODE_AUTO);
         const compiled = JSON.parse(JSON.stringify(tin.getCompiled())) as Compiled;
         const supplement = new Set(compiled.supplementPairs!.map(({ node }) => `e${node}`));
