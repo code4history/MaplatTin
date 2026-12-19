@@ -5,18 +5,23 @@ on:
     branches:
       - master
 
-permissions: {}
+# 既定は最小の権限。Pages の権限は deploy の job だけに付ける
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy
+  build:
+    name: Build demo site
     runs-on: ubuntu-latest
+    # リポジトリと npm から build するだけで、書き込みの権限は要らない
     permissions:
       contents: read
-      pages: write
-      id-token: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       
@@ -29,7 +34,7 @@ jobs:
           version: 12
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: "pnpm"
@@ -44,7 +49,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # デモは master の姿を見せるため、試験と同じく開発中の上流 master をつなぐ（ci/README.md）。
-      # この job は秘密を参照しない（Pages は OIDC の id-token で配備する）
+      # この job は秘密を参照せず、Pages の権限も持たない（配備は deploy の job が OIDC の id-token で行う）
       - name: Link upstream master packages
         run: node scripts/ci/link-upstreams.mjs
         
@@ -64,7 +69,20 @@ jobs:
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: './dist-demo'
-          
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    # Pages の権限はこの job だけに付ける。この job はリポジトリのコードを動かさない（checkout も run も無い）
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
