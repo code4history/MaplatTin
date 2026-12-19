@@ -26,6 +26,7 @@ import type { TriangleProperties } from "./types/tin.ts";
  *
  * @throws {Error} pointsがFeatureCollectionでない場合
  * @throws {Error} edgesが配列でない場合
+ * @throws {Error} 点の座標が有限の数の組でない場合
  *
  * 処理の流れ：
  * 1. Delaunay三角分割を実行
@@ -84,6 +85,16 @@ export function buildConstrainedTin(
   const coordinates = points.features.map(
     (point) => point.geometry!.coordinates
   );
+  // 座標が有限の数でない点は、三角分割の前に止める（MaplatTin#113）。
+  // 必須エッジの端点にすると、添字は正しくても制約を張る歩きが上限まで回り続ける
+  for (let i = 0; i < coordinates.length; i++) {
+    const c = coordinates[i];
+    if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) {
+      throw new Error(
+        `Invalid point at points.features[${i}]: coordinates must be pairs of finite numbers`
+      );
+    }
+  }
   // 必須エッジを張った状態から始める。入れ物に控えがあればそれを復元する。
   let con: EdgeBound | undefined = reuse?.snapshot
     ? EdgeBound.restore(reuse.snapshot)

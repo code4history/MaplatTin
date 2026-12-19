@@ -85,6 +85,10 @@ const transformed = tin.transform([160, 160], false);
 const restored = tin.transform(transformed, true);
 ```
 
+Input checks: `updateTin()` throws an `Error` before triangulating when a GCP or a bend of a
+constrained edge does not have a pair of finite numbers as coordinates, or when one constrained edge has
+more than 2,000 bends on either plane.
+
 ### CDN (jsDelivr)
 
 ```html

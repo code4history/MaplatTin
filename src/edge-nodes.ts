@@ -46,6 +46,34 @@ export const ULP_TOLERANCE_FACTOR = 4;
  */
 export const MAX_RATIO_MATCH_TOLERANCE = 1e-9;
 
+/**
+ * 必須エッジ 1 本の、片方の面の折れ点（端点を除く）の数の上限（MaplatTin#113）。
+ *
+ * 両面の折れ点の突き合わせ（{@link interpolateEdgeNodes}）は、両面の折れ点の数の積に比例する時間と、
+ * 最悪で同じ大きさの表（1 マス 13 バイト）を使う。上限が無いと、折れ点の多い 1 本の必須エッジで
+ * メモリが GB の単位になる。上限 2,000 個なら、表は最悪でも約 52 MB（2,001 × 2,001 マス）で、
+ * 突き合わせは最悪（両面の折れ点がすべて突き合う形）でも手元で約 0.5 秒に収まる。
+ *
+ * 実データの最大は 1 本あたり 38 個（tests/maps・tests/compiled と、公開の地図データ
+ * Maplat・MaplatCore・PlatSeries・MaplatShowcase・MaplatCorePro の maps を 2026-12-19 に数えた）なので、
+ * 50 倍の余裕がある。
+ */
+export const MAX_EDGE_BENDS = 2000;
+
+/**
+ * 必須エッジ 1 本の折れ点の数を確かめる。
+ *
+ * @param illstBends 紙の面の折れ点の数（端点を除く）
+ * @param mercBends 地理面の折れ点の数（端点を除く）
+ * @returns 上限を超えていれば、そのことを述べる文（超えていなければ undefined）
+ */
+export function edgeBendsProblem(illstBends: number, mercBends: number): string | undefined {
+  const most = Math.max(illstBends, mercBends);
+  return most > MAX_EDGE_BENDS
+    ? `too many bends (${most} on one side; at most ${MAX_EDGE_BENDS})`
+    : undefined;
+}
+
 /** |x| の 1 ULP（|x| と次に大きい倍精度数との差）。x が 0 のときは最小の非正規数。 */
 export function ulp(x: number): number {
   const abs = Math.abs(x);
@@ -220,12 +248,16 @@ function matchBends(
  * @param illstNodes 紙の面の折れ線（始点・折れ点・終点）
  * @param mercNodes 地理面の折れ線（始点・折れ点・終点）
  * @param factor 許容幅の量子化の項の係数（既定は {@link ULP_TOLERANCE_FACTOR}。試験・実測用）
+ * @throws {Error} 片方の面の折れ点が {@link MAX_EDGE_BENDS} を超える場合
  */
 export function interpolateEdgeNodes(
   illstNodes: Position[],
   mercNodes: Position[],
   factor: number = ULP_TOLERANCE_FACTOR,
 ): EdgeNodeItem[] {
+  // 突き合わせの表を作る前に、折れ点の数を確かめる（MaplatTin#113）
+  const problem = edgeBendsProblem(illstNodes.length - 2, mercNodes.length - 2);
+  if (problem) throw new Error(`interpolateEdgeNodes: ${problem}`);
   const tolerance = edgeNodeMatchTolerance(illstNodes, mercNodes, factor);
 
   // Calculate edge segments

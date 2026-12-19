@@ -3,6 +3,7 @@
  */
 import type { Position } from "geojson";
 import type { EdgeSet, PointSet, VertexMode } from "@maplat/transform";
+import { edgeBendsProblem } from "../edge-nodes.ts";
 import { refreshBand } from "./band-refresh.ts";
 import {
   insertEdge,
@@ -73,6 +74,11 @@ export function applyToInputs(
       }
     }
   };
+  // 必須エッジの折れ点の数の上限（全部組み直しと同じ。MaplatTin#113）
+  const bends = (forwNodes: Position[], bakwNodes: Position[]) => {
+    const problem = edgeBendsProblem(forwNodes.length, bakwNodes.length);
+    if (problem) throw new Error(`applyEdits: 必須エッジの折れ点が多すぎます（${problem}）`);
+  };
   for (const edit of edits) {
     switch (edit.type) {
       case "addPoint": {
@@ -111,6 +117,8 @@ export function applyToInputs(
         pointAt(edit.start);
         pointAt(edit.end);
         if (edit.start === edit.end) throw new Error("applyEdits: 必須エッジの両端が同じ対応点です");
+        // 数を先に見る（多すぎる折れ点を引数に展開しない）
+        bends(edit.forwNodes, edit.bakwNodes);
         finite(...edit.forwNodes, ...edit.bakwNodes);
         const at = insertAt(edit.position, edges.length);
         // 折れ点は、setEdges と同じく、反転しない
@@ -126,6 +134,8 @@ export function applyToInputs(
       }
       case "replaceEdgeNodes": {
         const at = edgeAt(edit.id);
+        // 数を先に見る（多すぎる折れ点を引数に展開しない）
+        bends(edit.forwNodes, edit.bakwNodes);
         finite(...edit.forwNodes, ...edit.bakwNodes);
         edges[at] = { ...edges[at], forwNodes: edit.forwNodes, bakwNodes: edit.bakwNodes };
         break;

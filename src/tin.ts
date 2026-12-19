@@ -88,7 +88,7 @@ import {
 } from "./supplement-pairs.ts";
 import type { SearchIndex } from "./searchutils.ts";
 import type { PointsSetBD, VertexPosition } from "./types/tin.ts";
-import { interpolateEdgeNodes, type EdgeNodeItem } from "./edge-nodes.ts";
+import { edgeBendsProblem, interpolateEdgeNodes, type EdgeNodeItem } from "./edge-nodes.ts";
 import { meshFromCompiled, type ImportFailure, type MeshModel } from "./incremental/model.ts";
 import { applyToInputs, applyToMesh, type TinInputs } from "./incremental/apply.ts";
 import type { EdgeId, PointId } from "./incremental/mesh.ts";
@@ -1107,6 +1107,12 @@ export class Tin extends Transform {
       bakw: [],
     };
 
+    // 座標が有限の数でない対応点は、三角網の計算に入れずにここで止める（MaplatTin#113）。
+    // 添字の検査だけでは、そうした点を端点にした必須エッジで三角網の計算が長く続く
+    for (let i = 0; i < this.points.length; i++) {
+      assertFinitePointSet(this.points[i], i);
+    }
+
     // Generate points
     for (let i = 0; i < this.points.length; i++) {
       const forw = this.points[i][0];
@@ -1131,6 +1137,8 @@ export class Tin extends Transform {
       // 端点は GCP の添字で指す。範囲に無い・整数でない添字は、
       // 以降の計算に渡さずここで止める。
       assertEdgeIndices(edge, this.points.length, i);
+      // 折れ点の座標と数も確かめる（有限でない座標・数の積に比例する突き合わせの表を作らせない）
+      assertEdgeBends(this.edges[i], i);
 
       if (illstNodes.length === 0 && mercNodes.length === 0) {
         edges.push(edge);
@@ -2155,6 +2163,48 @@ export class Tin extends Transform {
   async updateTinAsync(): Promise<void> {
     this.updateTin();
   }
+}
+
+/** 座標が [有限の数, 有限の数] の形か。 */
+function isFinitePosition(position: unknown): boolean {
+  return Array.isArray(position) &&
+    Number.isFinite(position[0]) &&
+    Number.isFinite(position[1]);
+}
+
+/**
+ * 対応点（GCP）の両面の座標が、有限の数の組であることを確かめます（MaplatTin#113）。
+ *
+ * @param point - 検査する対応点（[紙の面の座標, 地理面の座標]）
+ * @param pointIndex - points の中での位置（エラーメッセージ用）
+ * @throws {Error} 座標が有限の数の組でない場合
+ */
+function assertFinitePointSet(point: PointSet, pointIndex: number): void {
+  if (!Array.isArray(point) || !isFinitePosition(point[0]) || !isFinitePosition(point[1])) {
+    throw new Error(
+      `Invalid point at points[${pointIndex}]: coordinates must be pairs of finite numbers`,
+    );
+  }
+}
+
+/**
+ * edge の折れ点が、有限の数の組で、数が上限（edge-nodes.ts の `MAX_EDGE_BENDS`）以内であることを確かめます（MaplatTin#113）。
+ *
+ * @param edgeSet - 検査する edge（[紙の面の折れ点, 地理面の折れ点, 両端]）
+ * @param edgeIndex - edges の中での位置（エラーメッセージ用）
+ * @throws {Error} 折れ点の座標が有限の数の組でない、または数が上限を超える場合
+ */
+function assertEdgeBends(edgeSet: EdgeSet, edgeIndex: number): void {
+  const [illstNodes, mercNodes] = edgeSet;
+  for (const nodes of [illstNodes, mercNodes]) {
+    if (!Array.isArray(nodes) || !nodes.every(isFinitePosition)) {
+      throw new Error(
+        `Invalid edge at edges[${edgeIndex}]: bend coordinates must be pairs of finite numbers`,
+      );
+    }
+  }
+  const problem = edgeBendsProblem(illstNodes.length, mercNodes.length);
+  if (problem) throw new Error(`Invalid edge at edges[${edgeIndex}]: ${problem}`);
 }
 
 /**

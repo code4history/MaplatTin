@@ -82,6 +82,9 @@ const transformed = tin.transform([160, 160], false);
 const restored = tin.transform(transformed, true);
 ```
 
+入力の検査: `updateTin()` は、GCP や必須エッジの折れ点の座標が有限の数の組でないとき、または必須エッジ 1 本の
+折れ点がどちらかの面で 2,000 個を超えるとき、三角網を作る前に `Error` を投げます。
+
 ### CDN（jsDelivr）
 
 ```html
