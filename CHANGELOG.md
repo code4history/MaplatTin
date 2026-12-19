@@ -56,8 +56,20 @@
 - ビルドで `@maplat/transform` を外部依存（external）にした
   - Marked `@maplat/transform` as an external dependency in the build
 
-- 三角網を作る前に、入力の値の形と数を確かめるようにした (#113)。`updateTin()`（`updateTinAsync()` も）は、対応点（GCP）の両面の座標が有限の数の組でないと `Error`（`Invalid point at points[<添字>]: coordinates must be pairs of finite numbers`）を、必須エッジの折れ点の座標が有限の数の組でないと `Error`（`Invalid edge at edges[<添字>]: bend coordinates must be pairs of finite numbers`）を投げる。必須エッジ 1 本の片方の面の折れ点の数に上限 2,000 個を置き、超えると `Error`（`Invalid edge at edges[<添字>]: too many bends (...)`）を投げる（実データの最大は 1 本あたり 38 個）。`applyEdits` の必須エッジの追加・折れ点の差し替えも、同じ上限を超えると何も変えずに `Error`（`applyEdits: 必須エッジの折れ点が多すぎます（...）`）を投げる。`constrainedTin` も、点の座標が有限の数の組でないと三角分割の前に `Error` を投げる。以前は、こうした入力で計算が長く続くか、別の文言の例外で止まっていた。有限の座標で、折れ点が上限以内の入力の結果は変わらない
-  - Inputs are now checked for shape and size before triangulating (#113). `updateTin()` (and `updateTinAsync()`) throws an `Error` when GCP coordinates on either plane are not pairs of finite numbers (`Invalid point at points[<index>]: ...`) or when bend coordinates of a constrained edge are not (`Invalid edge at edges[<index>]: bend coordinates ...`). A constrained edge may have at most 2,000 bends per plane; more throws `Invalid edge at edges[<index>]: too many bends (...)` (the largest in real data is 38 per edge). `applyEdits` applies the same limit when adding an edge or replacing its bends and throws without changing anything. `constrainedTin` throws before triangulating when a point's coordinates are not finite. Such inputs previously ran for a long time or failed with a different message. Results for finite inputs within the limit are unchanged
+- 三角網を作る前に、入力の値の形と数を確かめるようにした (#113)。**これまで組めていた入力も例外になることがある**（下の 2 つの上限を超える入力）
+  - 座標の絶対値に上限（1e12）を置いた。対応点（GCP）の両面の座標・必須エッジの折れ点の座標が、有限の数の組で、絶対値が 1e12 以下でないと、`updateTin()`（`updateTinAsync()` も）は `Error`（`Invalid point at points[<添字>]: coordinates must be pairs of finite numbers with absolute values at most 1e12`・`Invalid edge at edges[<添字>]: bend coordinates must be ...`）を投げる。**座標の絶対値が 1e12 を超える入力は例外になる**（実データの座標は 1e8 未満）
+  - 必須エッジ 1 本の片方の面の折れ点の数に上限（500 個）を置いた。超えると `Error`（`Invalid edge at edges[<添字>]: too many bends (...)`）を投げる。**上限（500 個）を超える必須エッジは、これまで組めていたものも例外になる**（実データの最大は 1 本あたり 38 個）
+  - 必須エッジの検査（端点の添字・折れ点の座標・折れ点の数）は、突き合わせを始める前に全部の必須エッジについて行う
+  - `applyEdits` の対応点の追加・移動、必須エッジの追加・折れ点の差し替えも、同じ上限で確かめ、合わなければ何も変えずに `Error`（`applyEdits: 座標が有限の数ではないか、絶対値が上限（1e12）を超えています`・`applyEdits: 必須エッジの折れ点が多すぎます（...）`）を投げる。`restoreMesh` は、上限に合わない compiled を `"inconsistent"` で断る。`constrainedTin` も、点の座標が上限に合わないと三角分割の前に `Error` を投げる
+  - 2 つの上限を `MAX_ABS_COORDINATE`（1e12）と `MAX_EDGE_BENDS`（500）として公開した。呼び出し側が Tin に渡す前に同じ値で確かめられる
+  - 上限以内の入力の結果は変わらない
+  - Inputs are now checked for shape and size before triangulating (#113). **Some inputs that used to build now throw** (those over the two limits below)
+  - Coordinates must have an absolute value of at most 1e12. `updateTin()` (and `updateTinAsync()`) throws an `Error` when GCP coordinates on either plane, or bend coordinates of a constrained edge, are not pairs of finite numbers with absolute values at most 1e12 (`Invalid point at points[<index>]: ...`, `Invalid edge at edges[<index>]: bend coordinates ...`). **Inputs with a coordinate whose absolute value exceeds 1e12 now throw** (real data stays below 1e8)
+  - A constrained edge may have at most 500 bends per plane; more throws `Invalid edge at edges[<index>]: too many bends (...)`. **Constrained edges with more than 500 bends now throw, even if they built before** (the largest in real data is 38 per edge)
+  - All constrained edges (end-point indices, bend coordinates, number of bends) are checked before any bend matching starts
+  - `applyEdits` applies the same limits when adding or moving a GCP and when adding an edge or replacing its bends, and throws without changing anything. `restoreMesh` rejects compiled data outside the limits with `"inconsistent"`. `constrainedTin` throws before triangulating when a point is outside the limits
+  - The two limits are exported as `MAX_ABS_COORDINATE` (1e12) and `MAX_EDGE_BENDS` (500), so callers can check with the same values before calling Tin
+  - Results for inputs within the limits are unchanged
 
 ### Fixed
 - V3 の補助頂点が GCP や必須エッジの中継点と同じ位置になり、Delaunator がその点を三角網から落として `updateTin()` が `Invalid edge ... is not part of the triangulation` で失敗することがあったのを直した。GCP の外接矩形の高さや幅が 0 のとき、余白を広げた矩形からの補助頂点の位置が内点に一致することがあった。補助頂点は内点・他の補助頂点と位置が重なるものを除いて作るようにした

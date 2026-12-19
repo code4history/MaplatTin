@@ -3,7 +3,7 @@
  */
 import type { Position } from "geojson";
 import type { EdgeSet, PointSet, VertexMode } from "@maplat/transform";
-import { edgeBendsProblem } from "../edge-nodes.ts";
+import { edgeBendsProblem, isAcceptablePosition } from "../input-limits.ts";
 import { refreshBand } from "./band-refresh.ts";
 import {
   insertEdge,
@@ -69,8 +69,8 @@ export function applyToInputs(
   };
   const finite = (...positions: Position[]) => {
     for (const position of positions) {
-      if (!Array.isArray(position) || !Number.isFinite(position[0]) || !Number.isFinite(position[1])) {
-        throw new Error("applyEdits: 座標が有限の数ではありません");
+      if (!isAcceptablePosition(position)) {
+        throw new Error("applyEdits: 座標が有限の数ではないか、絶対値が上限（1e12）を超えています");
       }
     }
   };

@@ -86,8 +86,10 @@ const restored = tin.transform(transformed, true);
 ```
 
 Input checks: `updateTin()` throws an `Error` before triangulating when a GCP or a bend of a
-constrained edge does not have a pair of finite numbers as coordinates, or when one constrained edge has
-more than 2,000 bends on either plane.
+constrained edge does not have a pair of finite numbers with absolute values at most 1e12 as coordinates
+(`MAX_ABS_COORDINATE`), or when one constrained edge has more than 500 bends on either plane
+(`MAX_EDGE_BENDS`). Inputs over these limits throw even if they built with earlier versions. Both constants
+are exported so that callers can check before calling Tin.
 
 ### CDN (jsDelivr)
 
