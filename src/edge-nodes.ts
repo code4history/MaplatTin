@@ -1,4 +1,5 @@
 import type { Position } from "geojson";
+import { edgeBendsProblem } from "./input-limits.ts";
 
 type EdgeSegmentItem = [Position, number, number, number];
 /** [紙の面の位置, 地理面の位置, 折れ線の全長に対する比] */
@@ -220,12 +221,16 @@ function matchBends(
  * @param illstNodes 紙の面の折れ線（始点・折れ点・終点）
  * @param mercNodes 地理面の折れ線（始点・折れ点・終点）
  * @param factor 許容幅の量子化の項の係数（既定は {@link ULP_TOLERANCE_FACTOR}。試験・実測用）
+ * @throws {Error} 片方の面の折れ点が上限（input-limits.ts の `MAX_EDGE_BENDS`）を超える場合
  */
 export function interpolateEdgeNodes(
   illstNodes: Position[],
   mercNodes: Position[],
   factor: number = ULP_TOLERANCE_FACTOR,
 ): EdgeNodeItem[] {
+  // 突き合わせの表を作る前に、折れ点の数を確かめる（MaplatTin#113）
+  const problem = edgeBendsProblem(illstNodes.length - 2, mercNodes.length - 2);
+  if (problem) throw new Error(`interpolateEdgeNodes: ${problem}`);
   const tolerance = edgeNodeMatchTolerance(illstNodes, mercNodes, factor);
 
   // Calculate edge segments

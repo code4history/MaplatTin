@@ -17,6 +17,7 @@ export { insertEdge, insertPoint, movePoint, removeEdge, removePoint, replaceEdg
 export type { EditFailure, EditResult, VertexChanges } from "./incremental/edits.js";
 export type { TinEdit, TinPatch, TinPatchFallback } from "./incremental/types.js";
 export { default as constrainedTin } from "./constrained-tin.js";
+export { MAX_ABS_COORDINATE, MAX_EDGE_BENDS } from "./input-limits.js";
 export { default as findIntersections } from "./kinks.js";
 export { insertSearchIndex } from "./searchutils.js";
 export { counterPoint, createPoint, vertexCalc } from "./vertexutils.js";

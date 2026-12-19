@@ -86,3 +86,6 @@ yarn.lock
 
 # Playwright MCP screenshots
 .playwright-mcp/
+
+# 手元の設定（Claude Code の起動設定など）。追跡しない
+.claude/

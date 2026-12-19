@@ -5,6 +5,7 @@ import { Constrain as EdgeBound, type ConstrainSnapshot } from "./edgebound/inde
 import { nextEdge, type DelaunatorLike } from "./edgebound/base.ts";
 import type { Edge } from "@maplat/transform";
 import type { TriangleProperties } from "./types/tin.ts";
+import { isAcceptablePosition, POSITION_REQUIREMENT } from "./input-limits.ts";
 
 /**
  * 制約付きTIN（Triangulated Irregular Network）を生成します
@@ -26,6 +27,7 @@ import type { TriangleProperties } from "./types/tin.ts";
  *
  * @throws {Error} pointsがFeatureCollectionでない場合
  * @throws {Error} edgesが配列でない場合
+ * @throws {Error} 点の座標が有限の数の組でない、または絶対値が上限（1e12）を超える場合
  *
  * 処理の流れ：
  * 1. Delaunay三角分割を実行
@@ -84,6 +86,14 @@ export function buildConstrainedTin(
   const coordinates = points.features.map(
     (point) => point.geometry!.coordinates
   );
+  // 座標が有限の数でない・絶対値が上限を超える点は、三角分割の前に止める（MaplatTin#113）
+  for (let i = 0; i < coordinates.length; i++) {
+    if (!isAcceptablePosition(coordinates[i])) {
+      throw new Error(
+        `Invalid point at points.features[${i}]: coordinates must be ${POSITION_REQUIREMENT}`
+      );
+    }
+  }
   // 必須エッジを張った状態から始める。入れ物に控えがあればそれを復元する。
   let con: EdgeBound | undefined = reuse?.snapshot
     ? EdgeBound.restore(reuse.snapshot)

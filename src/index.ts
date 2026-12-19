@@ -55,6 +55,7 @@ export type { TinEdit, TinPatch, TinPatchFallback } from "./incremental/types.ts
 
 // Utility function exports
 export { default as constrainedTin } from "./constrained-tin.ts";
+export { MAX_ABS_COORDINATE, MAX_EDGE_BENDS } from "./input-limits.ts";
 export { default as findIntersections } from "./kinks.ts";
 export { insertSearchIndex } from "./searchutils.ts";
 export { counterPoint, createPoint, vertexCalc } from "./vertexutils.ts";

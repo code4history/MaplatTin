@@ -71,5 +71,6 @@ export declare function edgeNodeMatchTolerance(illstNodes: Position[], mercNodes
  * @param illstNodes 紙の面の折れ線（始点・折れ点・終点）
  * @param mercNodes 地理面の折れ線（始点・折れ点・終点）
  * @param factor 許容幅の量子化の項の係数（既定は {@link ULP_TOLERANCE_FACTOR}。試験・実測用）
+ * @throws {Error} 片方の面の折れ点が上限（input-limits.ts の `MAX_EDGE_BENDS`）を超える場合
  */
 export declare function interpolateEdgeNodes(illstNodes: Position[], mercNodes: Position[], factor?: number): EdgeNodeItem[];

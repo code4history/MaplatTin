@@ -89,6 +89,7 @@ import {
 import type { SearchIndex } from "./searchutils.ts";
 import type { PointsSetBD, VertexPosition } from "./types/tin.ts";
 import { interpolateEdgeNodes, type EdgeNodeItem } from "./edge-nodes.ts";
+import { edgeBendsProblem, isAcceptablePosition, POSITION_REQUIREMENT } from "./input-limits.ts";
 import { meshFromCompiled, type ImportFailure, type MeshModel } from "./incremental/model.ts";
 import { applyToInputs, applyToMesh, type TinInputs } from "./incremental/apply.ts";
 import type { EdgeId, PointId } from "./incremental/mesh.ts";
@@ -1107,6 +1108,11 @@ export class Tin extends Transform {
       bakw: [],
     };
 
+    // 座標が有限の数でない・絶対値が上限を超える対応点は、三角網の計算に入れずにここで止める（MaplatTin#113）
+    for (let i = 0; i < this.points.length; i++) {
+      assertFinitePointSet(this.points[i], i);
+    }
+
     // Generate points
     for (let i = 0; i < this.points.length; i++) {
       const forw = this.points[i][0];
@@ -1123,14 +1129,19 @@ export class Tin extends Transform {
 
     if (!this.edges) this.edges = [];
 
+    // 必須エッジも、突き合わせに入る前に全部を確かめる。端点は GCP の添字で指す。範囲に無い・整数でない
+    // 添字、有限でない・絶対値が上限を超える折れ点の座標、上限を超える数の折れ点は、以降の計算に渡さず
+    // ここで止める（突き合わせの表を作らせない）
+    for (let i = 0; i < this.edges.length; i++) {
+      assertEdgeIndices(this.edges[i][2], this.points.length, i);
+      assertEdgeBends(this.edges[i], i);
+    }
+
     for (let i = 0; i < this.edges.length; i++) {
       const edge = this.edges[i][2];
       const illstNodes = Object.assign([], this.edges[i][0]);
       const mercNodes = Object.assign([], this.edges[i][1]);
 
-      // 端点は GCP の添字で指す。範囲に無い・整数でない添字は、
-      // 以降の計算に渡さずここで止める。
-      assertEdgeIndices(edge, this.points.length, i);
 
       if (illstNodes.length === 0 && mercNodes.length === 0) {
         edges.push(edge);
@@ -2155,6 +2166,42 @@ export class Tin extends Transform {
   async updateTinAsync(): Promise<void> {
     this.updateTin();
   }
+}
+
+/**
+ * 対応点（GCP）の両面の座標が、有限の数の組で、絶対値が上限（input-limits.ts の `MAX_ABS_COORDINATE`）以内で
+ * あることを確かめます（MaplatTin#113）。
+ *
+ * @param point - 検査する対応点（[紙の面の座標, 地理面の座標]）
+ * @param pointIndex - points の中での位置（エラーメッセージ用）
+ * @throws {Error} 座標が有限の数の組でない、または絶対値が上限を超える場合
+ */
+function assertFinitePointSet(point: PointSet, pointIndex: number): void {
+  if (!Array.isArray(point) || !isAcceptablePosition(point[0]) || !isAcceptablePosition(point[1])) {
+    throw new Error(
+      `Invalid point at points[${pointIndex}]: coordinates must be ${POSITION_REQUIREMENT}`,
+    );
+  }
+}
+
+/**
+ * edge の折れ点が、有限の数の組で、絶対値が上限以内で、数が上限（input-limits.ts の `MAX_EDGE_BENDS`）以内であることを確かめます（MaplatTin#113）。
+ *
+ * @param edgeSet - 検査する edge（[紙の面の折れ点, 地理面の折れ点, 両端]）
+ * @param edgeIndex - edges の中での位置（エラーメッセージ用）
+ * @throws {Error} 折れ点の座標が有限の数の組でない・絶対値が上限を超える、または数が上限を超える場合
+ */
+function assertEdgeBends(edgeSet: EdgeSet, edgeIndex: number): void {
+  const [illstNodes, mercNodes] = edgeSet;
+  for (const nodes of [illstNodes, mercNodes]) {
+    if (!Array.isArray(nodes) || !nodes.every(isAcceptablePosition)) {
+      throw new Error(
+        `Invalid edge at edges[${edgeIndex}]: bend coordinates must be ${POSITION_REQUIREMENT}`,
+      );
+    }
+  }
+  const problem = edgeBendsProblem(illstNodes.length, mercNodes.length);
+  if (problem) throw new Error(`Invalid edge at edges[${edgeIndex}]: ${problem}`);
 }
 
 /**

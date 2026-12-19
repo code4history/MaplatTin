@@ -21,6 +21,7 @@ import { Edge } from '@maplat/transform';
  *
  * @throws {Error} pointsがFeatureCollectionでない場合
  * @throws {Error} edgesが配列でない場合
+ * @throws {Error} 点の座標が有限の数の組でない、または絶対値が上限（1e12）を超える場合
  *
  * 処理の流れ：
  * 1. Delaunay三角分割を実行
