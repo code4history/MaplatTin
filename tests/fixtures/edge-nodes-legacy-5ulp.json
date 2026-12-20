@@ -1,9 +1,9 @@
 {
- "note": "旧保存データと 5 ULP。全長 4096・折れ点 2 個・地理面を 2^24 付近へ平行移動・2 個目を 5 ULP ずらす入力。旧方式で中継点 3 個、前回案（セグメント数比例の幅）では 2 個になる。新版の新方式でも 3 個（5 ULP は 半 ULP の誤差モデルの外なので分離したまま）。新版で保存した網を旧版が読むと全部組み直しに落ちる想定の題材でもある。",
+ "note": "旧保存データと 5 ULP。全長 4096・折れ点 2 個・地理面を 2^24 付近へ平行移動・2 個目を 5 ULP ずらす入力。旧方式で中継点 3 個、許容幅をセグメント数に比例させる案（#125）では 2 個になる。新版の新方式でも 3 個（5 ULP は 半 ULP の誤差モデルの外なので分離したまま）。新版で保存した網を旧版が読むと全部組み直しに落ちる想定の題材でもある。",
  "generatedWith": {
   "version": "1.1.2",
   "sha": "54899c499afaf2ccbf750d4ec7613ad07bcd8457",
-  "source": "../../../tmp/opencode/master-wt/src",
+  "source": "MAPLAT_TIN_SRC",
   "note": "restoreMesh を含む最初の公開版（1.2.0）の npm tarball で作り直すこと。いまは基準 SHA（旧方式の実装）のソースで作った。手順: cp ci/pnpm-workspace.ci.yaml pnpm-workspace.yaml && pnpm install --frozen-lockfile && node scripts/ci/link-upstreams.mjs && node tests/fixtures/gen-legacy-saved.mjs",
   "node": "v24.22.1",
   "platform": "linux-arm64"

@@ -2,28 +2,31 @@ import assert from "node:assert/strict";
 import type { Position } from "geojson";
 import {
   edgeNodeMatchTolerance,
-  interpolateEdgeNodes as interpolate
+  interpolateEdgeNodes as interpolate,
+  ULP_TOLERANCE_FACTOR
 } from "../src/edge-nodes.ts";
 import { ratioBounds } from "../src/edge-node-bounds.ts";
 
 // Issue #109 の生成型の試験（固定シードの回帰試験）と、拡張群・モデル外群。
 //
-// - 元の群（全探索・相似・厳密変換）は Issue #109 の検証パッケージ（2026-11-28 受領）の
+// - 元の群（全探索・相似・厳密変換）は Issue #109 の再現手順（seed=20261128・2000 件）の
 //   乱数の消費順を保つ。既定では各群の先頭 `DEFAULT_CASES` 件だけを回し、`EDGE_CASES` で
 //   元の `EDGE_CASES=2000` まで増やせる。縮小例と固定反例（tests/edge-nodes-dense-counterexample
 //   .test.ts・tests/edge-nodes.test.ts）で Issue の失敗 11 件相当の検査を既定でも行う。
 // - 全探索群の oracle は「許容幅が与えられたとき、対応づけが最大基数・最小コストか」を見る
 //   （許容幅の見積り自体は相似群と拡張群が、生成時の対応と独立な規則で確かめる）。
 // - 拡張群は各組の期待（直る・上限超・退化・曖昧）を、実装を呼ぶ前に試験側の独立した規則で
-//   先に決める。製品の許容幅関数を正解に使わない。
-// - モデル外群（§1.2 の誤差モデルの外）は「例外なし・有限・旧方式より悪くならない」まで。
+//   先に決める。製品の許容幅関数を正解に使わない。旧方式との比較は、第 3 引数を明示した
+//   呼び出し（追加照合をしない）の出力と行う。
+// - モデル外群（座標の誤差が半 ULP 程度という誤差モデルの外）は「例外なし・有限・旧方式より
+//   悪くならない」まで。
 
 type P = number[];
 type Case = { name: string; run: () => void };
 
 /** 既定で回す件数（全体が大きく遅くならないため）。 */
 export const DEFAULT_CASES = 200;
-/** 元の検証パッケージの件数。乱数の消費順を保つため、生成は常にこの件数で行う。 */
+/** 元の再現手順の件数。乱数の消費順を保つため、生成は常にこの件数で行う。 */
 const STREAM = 2000;
 const E = Number.EPSILON;
 
@@ -38,6 +41,11 @@ function similarity(p: P, s: number, theta: number, tx: number, ty: number): P {
   const c = Math.cos(theta);
   const d = Math.sin(theta);
   return [tx + s * (c * p[0]! - d * p[1]!), ty + s * (d * p[0]! + c * p[1]!)];
+}
+
+/** 旧方式（許容幅 1 つ）の出力。第 3 引数を明示した呼び出しは、追加照合をしない。 */
+function legacy(a: P[], b: P[]) {
+  return interpolate(a as Position[], b as Position[], ULP_TOLERANCE_FACTOR);
 }
 
 function basic(a: P[], b: P[]) {
@@ -259,8 +267,9 @@ export function generatedCases(seed = 20261128, runCount = DEFAULT_CASES): Case[
 // ---- 厳密照合（理想比を二進有理数で照合する群）----
 // 入力 double を二進有理数に戻し、変換係数も格納値のまま、各演算を逐次丸めずに理想座標を作る。
 // 理想比の包含を直接確かめる。製品の許容幅関数は正解に使わない（包含の検査対象としてだけ区間を呼ぶ）。
-// 既定は相似群の先頭 20 件に絞り、EDGE_STRICT_CASES で広げる（固定反例と拡張群の代表は下の
-// strictFixed / strictExtended で常に照合する）。
+// 比べるのは固定小数点の整数どうしで、倍精度へ戻して比べない（戻すと半 ULP の違反を見落とす）。
+// 既定は相似群の先頭 20 件に絞り、EDGE_STRICT_CASES で広げる（固定反例は下の strictFixed、
+// 補助計算の丸めだけが効く入力は tests/edge-node-bounds.test.ts で常に照合する）。
 
 const f64buf = new Float64Array(1);
 const u64buf = new BigUint64Array(f64buf.buffer);
@@ -307,9 +316,55 @@ function idealRatioBounds(pts: { m: bigint; e: number }[][]): [bigint, bigint][]
     lo.push(lo[i - 1]! + r);
     hi.push(hi[i - 1]! + (r * r < scaled ? r + 1n : r));
   }
-  const totalLo = lo[lo.length - 1]!;
-  const totalHi = hi[hi.length - 1]!;
-  return pts.map((_, i) => [(lo[i]! << BigInt(FX)) / totalHi, (hi[i]! << BigInt(FX)) / totalLo] as [bigint, bigint]);
+  // 比 A/(A+B) は A に単調増加・B に単調減少。下端は切り捨て、上端は切り上げる
+  const n = pts.length - 1;
+  return pts.map((_, i) => {
+    const aLo = lo[i]!, aHi = hi[i]!;
+    const bLo = lo[n]! - lo[i]!, bHi = hi[n]! - hi[i]!;
+    return [(aLo << BigInt(FX)) / (aLo + bHi || 1n), (aHi << BigInt(FX)) / (aHi + bLo || 1n) + 1n] as [bigint, bigint];
+  });
+}
+
+/** double を FX ビットの固定小数点へ、丸めずに写す（写せないほど小さい値は例外）。 */
+export function toFixed(x: number): bigint {
+  return dyadicToFixed(dyadic(x));
+}
+
+const absBig = (x: bigint): bigint => (x < 0n ? -x : x);
+
+/** 二進有理数を FX ビットの固定小数点へ、丸めずに写す。 */
+function dyadicToFixed(d: { m: bigint; e: number }): bigint {
+  const shift = d.e + FX;
+  if (shift >= 0) return d.m << BigInt(shift);
+  if (d.m & ((1n << BigInt(-shift)) - 1n)) throw new Error("dyadicToFixed: 精度不足");
+  return d.m >> BigInt(-shift);
+}
+
+/**
+ * 1 つの面で、理想比が実装の区間 I に入り、実測比から理想比までの距離が E 以下であること。
+ * 実装の区間は検査対象で、正解は多倍長の `ideal`（下端・上端）。
+ */
+export function assertFaceContained(
+  label: string,
+  nodes: P[],
+  ideal: [bigint, bigint][],
+): ReturnType<typeof ratioBounds> {
+  const bounds = ratioBounds(nodes as unknown as Parameters<typeof ratioBounds>[0]);
+  assert.ok(bounds.ok, `${label}: 区間が作れない`);
+  for (let i = 1; i < nodes.length - 1; i++) {
+    const [idealLo, idealHi] = ideal[i]!;
+    assert.ok(toFixed(bounds.I[i]![0]!) <= idealLo, `${label} ${i}: I の下端が理想比より上`);
+    assert.ok(toFixed(bounds.I[i]![1]!) >= idealHi, `${label} ${i}: I の上端が理想比より下`);
+    const r = toFixed(bounds.r[i]!);
+    const far = absBig(r - idealLo) > absBig(r - idealHi) ? absBig(r - idealLo) : absBig(r - idealHi);
+    assert.ok(far <= toFixed(bounds.E[i]!), `${label} ${i}: 実測比から理想比までの距離が E を超える`);
+  }
+  return bounds;
+}
+
+/** 観測座標そのものを真値とみなしたときの理想比（下端・上端）。 */
+export function idealOfObserved(nodes: P[]): [bigint, bigint][] {
+  return idealRatioBounds(nodes.map((p) => [dyadic(p[0]!), dyadic(p[1]!)]));
 }
 
 /** 生成器と同じ式の、丸めなしの厳密な座標（係数は格納値のまま）。 */
@@ -323,17 +378,12 @@ function idealSimilarity(x: number, y: number, s: number, c: number, d: number, 
 
 /** 理想比が実装の区間 I に入ることを確かめる（実装の区間は検査対象。正解は idealRatioBounds）。 */
 function assertIdealContained(a: P[], b: P[], idealA: ReturnType<typeof idealRatioBounds>, idealB: ReturnType<typeof idealRatioBounds>) {
-  const ra = ratioBounds(a as unknown as Parameters<typeof ratioBounds>[0]);
-  const rb = ratioBounds(b as unknown as Parameters<typeof ratioBounds>[0]);
-  const toNumber = (v: bigint) => Number(v) / 2 ** FX;
+  const ra = assertFaceContained("paper", a, idealA);
+  const rb = assertFaceContained("geo", b, idealB);
   for (let i = 1; i < a.length - 1; i++) {
-    assert.ok(ra.I[i]![0]! <= toNumber(idealA[i]![0]!) + 2 ** -FX, "paper I.lo above ideal");
-    assert.ok(ra.I[i]![1]! + 2 ** -FX >= toNumber(idealA[i]![1]!), "paper I.hi below ideal");
-    assert.ok(rb.I[i]![0]! <= toNumber(idealB[i]![0]!) + 2 ** -FX, "geo I.lo above ideal");
-    assert.ok(rb.I[i]![1]! + 2 ** -FX >= toNumber(idealB[i]![1]!), "geo I.hi below ideal");
-    // 実測の比の差が、両面の上界の和以下（対応が保たれる範囲）
-    const diff = Math.abs(ra.r[i]! - rb.r[i]!);
-    assert.ok(diff <= ra.E[i]! + rb.E[i]! + 2 ** -FX, "observed diff above bounds");
+    // 実測の比の差が、両面の上界の和以下（両面の理想比が同じときに、対応が保たれる範囲）
+    const diff = absBig(toFixed(ra.r[i]!) - toFixed(rb.r[i]!));
+    assert.ok(diff <= toFixed(ra.E[i]!) + toFixed(rb.E[i]!), "observed diff above bounds");
   }
 }
 
@@ -357,6 +407,16 @@ function strictOfSimilarity(
       const idealB = base.map((p) =>
         idealSimilarity(p[0]!, p[1]!, scale * len, c, d, origin, -origin),
       );
+      // 観測座標と理想座標の差が、各成分の誤差半径に収まる（座標箱の包含）
+      for (const [label, nodes, ideal] of [["paper", a, idealA], ["geo", b, idealB]] as const) {
+        const { e } = ratioBounds(nodes as unknown as Parameters<typeof ratioBounds>[0]);
+        nodes.forEach((p, k) => {
+          for (const h of [0, 1] as const) {
+            const error = absBig(toFixed(p[h]!) - dyadicToFixed(ideal[k]![h]!));
+            assert.ok(error <= toFixed(e[k]![h]!), `${label} ${k}/${h}: 座標の誤差が誤差半径を超える`);
+          }
+        });
+      }
       assertIdealContained(a, b, idealRatioBounds(idealA), idealRatioBounds(idealB));
     },
   };
@@ -374,19 +434,8 @@ function strictFixed(): Case[] {
         const O = 2 ** 24;
         const a: P[] = [[0, 0], [1024, 0], [2048, 0], [4096, 0]];
         const b: P[] = [[O, 0], [O + 1024, 0], [O + 2048 + 5 * 2 ** -28, 0], [O + 4096, 0]];
-        const idealA = a.map((p) => [dyadic(p[0]!), dyadic(p[1]!)]);
-        const idealB = b.map((p) => [dyadic(p[0]!), dyadic(p[1]!)]);
-        const ia = idealRatioBounds(idealA);
-        const ib = idealRatioBounds(idealB);
-        const ra = ratioBounds(a as unknown as Parameters<typeof ratioBounds>[0]);
-        const rb = ratioBounds(b as unknown as Parameters<typeof ratioBounds>[0]);
-        const toNumber = (v: bigint) => Number(v) / 2 ** FX;
-        for (let i = 1; i <= 2; i++) {
-          assert.ok(ra.I[i]![0]! <= toNumber(ia[i]![0]!) + 2 ** -FX);
-          assert.ok(ra.I[i]![1]! + 2 ** -FX >= toNumber(ia[i]![1]!));
-          assert.ok(rb.I[i]![0]! <= toNumber(ib[i]![0]!) + 2 ** -FX);
-          assert.ok(rb.I[i]![1]! + 2 ** -FX >= toNumber(ib[i]![1]!));
-        }
+        assertFaceContained("paper", a, idealOfObserved(a));
+        assertFaceContained("geo", b, idealOfObserved(b));
       },
     },
     {
@@ -395,9 +444,7 @@ function strictFixed(): Case[] {
         // 3:4:5 の区間 2 つ。全長は 10、理想比は 1/2
         const a: P[] = [[0, 0], [3, 4], [6, 8]];
         const b: P[] = [[0, 0], [30, 40], [60, 80]];
-        const idealA = a.map((p) => [dyadic(p[0]!), dyadic(p[1]!)]);
-        const idealB = b.map((p) => [dyadic(p[0]!), dyadic(p[1]!)]);
-        assertIdealContained(a, b, idealRatioBounds(idealA), idealRatioBounds(idealB));
+        assertIdealContained(a, b, idealOfObserved(a), idealOfObserved(b));
       },
     },
   ];
@@ -444,6 +491,9 @@ function observedRatios(nodes: P[]): number[] {
 }
 
 type Expectation = "trivial" | "fix" | "cap" | "degenerate" | "ambiguous";
+
+/** 拡張群で、どの期待が何件実行されたか（分母の検査に使う）。 */
+const tally: Record<Expectation, number> = { trivial: 0, fix: 0, cap: 0, degenerate: 0, ambiguous: 0 };
 
 /** 実装を呼ぶ前に、この入力の期待を決める独立した規則。 */
 function expectationOf(a: P[], b: P[]): Expectation {
@@ -542,7 +592,8 @@ function extendedCase(p: ExtendedParams, random: () => number): Case {
       const a = place(1, p.paperOrigin, 1);
       const b = place(p.scale, p.geoOrigin, p.mirror ? -1 : 1);
       const expected = expectationOf(a, b);
-      const old = interpolate(a, b);
+      tally[expected]++;
+      const old = legacy(a, b);
       const out = basic(a, b);
       context(name, a, b, () => {
         if (expected === "fix") {
@@ -616,6 +667,17 @@ function extendedCases(random: () => number): Case[] {
       }
     }
   }
+  // 分母の検査: 上の各件が走った後に、どの期待が実際に実行されたかを確かめる
+  // （既定の代表でも、旧幅に収まる・追加照合で直る・上限超の 3 種が必ず走る。全件では退化も走る）
+  cases.push({
+    name: "extended: 期待ごとの実行件数（直る・上限超・旧幅内がそれぞれ走った）",
+    run: () => {
+      assert.ok(tally.fix > 0, `fix が 1 件も走っていない: ${JSON.stringify(tally)}`);
+      assert.ok(tally.cap > 0, `cap が 1 件も走っていない: ${JSON.stringify(tally)}`);
+      assert.ok(tally.trivial > 0, `trivial が 1 件も走っていない: ${JSON.stringify(tally)}`);
+      if (full) assert.ok(tally.degenerate > 0, `degenerate が 1 件も走っていない: ${JSON.stringify(tally)}`);
+    },
+  });
   return cases;
 }
 
@@ -636,7 +698,7 @@ function outOfModelCases(): Case[] {
             8000 + 0.3 * p[0]! + (i === 1 ? k * ulpUnit : 0),
             8000 + 0.3 * p[1]! + (i === 1 ? k * ulpUnit : 0),
           ]);
-          const old = interpolate(a, b);
+          const old = legacy(a, b);
           const out = basic(a, b);
           assert.ok(out.length <= old.length, "worse than legacy");
         },

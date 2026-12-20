@@ -10,8 +10,11 @@
 //   MAPLAT_TIN_SRC=/path/to/MaplatTin-<sha>/src node tests/fixtures/gen-legacy-saved.mjs
 // 省略時はこのリポジトリの ../../src を使う（新方式が既定のソースでは、5 ULP の方は作れるが、
 // 分離例は旧方式でしか組めないため、必ず基準 SHA か 1.2.0 以前の版のソースで実行すること）。
+// 記録する版と SHA は、使ったソースの側のもの（`MAPLAT_TIN_SRC` の 1 つ上の package.json と
+// git の HEAD）。git の作業ツリーでないソース（tarball など）では `MAPLAT_TIN_SRC_SHA` で渡す。
+// ソースの置き場所（手元のパス）は fixture に書かない。
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -28,17 +31,28 @@ const interpolateEdgeNodesWith =
   edgeNodesModule.interpolateEdgeNodesWith ??
   ((illst, merc) => edgeNodesModule.interpolateEdgeNodes(illst, merc));
 
-const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-let sha = "unknown";
-try {
-  sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
-} catch {
-  /* tarball 由来なら SHA が無い */
+// 版と SHA は、使ったソースの側から取る（このリポジトリの HEAD ではない）
+const srcRepo = path.resolve(srcRoot, "..");
+const external = process.env.MAPLAT_TIN_SRC !== undefined;
+const pkgPath = existsSync(path.join(srcRepo, "package.json"))
+  ? path.join(srcRepo, "package.json")
+  : path.join(repoRoot, "package.json");
+const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+let sha = process.env.MAPLAT_TIN_SRC_SHA ?? "unknown";
+if (!process.env.MAPLAT_TIN_SRC_SHA) {
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: srcRepo, encoding: "utf8" }).trim();
+    // ソースが、その git の作業ツリーの最上位に置かれているときだけ HEAD を採る
+    // （別のリポジトリの中に写しただけのソースで、外側の HEAD を誤って記録しない）
+    if (path.resolve(git("rev-parse", "--show-toplevel")) === srcRepo) sha = git("rev-parse", "HEAD");
+  } catch {
+    /* tarball 由来なら SHA が無い */
+  }
 }
 const generatedWith = {
   version: pkg.version,
   sha,
-  source: path.relative(repoRoot, srcRoot) || "src",
+  source: external ? "MAPLAT_TIN_SRC" : "src",
   note:
     "restoreMesh を含む最初の公開版（1.2.0）の npm tarball で作り直すこと。" +
     "いまは基準 SHA（旧方式の実装）のソースで作った。手順: cp ci/pnpm-workspace.ci.yaml pnpm-workspace.yaml && " +
@@ -48,6 +62,14 @@ const generatedWith = {
 };
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+
+// 旧方式のソースでは新方式の件数を測れない。そのときだけ、fixture に理由を書く
+const perPointNote = hasModes
+  ? {}
+  : {
+      perPointNote:
+        "旧方式のソース（基準 SHA）で生成したため未計測。復元試験が現在の実装で新方式の件数を確かめる",
+    };
 
 /** 局所編集（帯に触れない内側の点の移動）を 1 回当て、帯を更新して証拠を集める。 */
 function evidenceOf(tin) {
@@ -153,7 +175,7 @@ function perPointNodes(options) {
   return total;
 }
 
-// ---- §4 A: 全長 4096・折れ点 2 個・地理面を 2^24 付近へ平行移動・2 個目を 5 ULP ずらす ----
+// ---- 5 ULP の例: 全長 4096・折れ点 2 個・地理面を 2^24 付近へ平行移動・2 個目を 5 ULP ずらす ----
 // 紙面の横方向の距離列 0、1024、2048、4096。地理面は x に O を足し、二つ目の内点だけ 5U 足す。
 // y は各面で一定。辺の両端を内側の GCP にし、同じ平行移動と地理面の y 反転で整合した非対称の外枠を置く。
 const O = 2 ** 24;
@@ -240,8 +262,8 @@ writeFileSync(
     {
       note:
         "旧保存データと 5 ULP。全長 4096・折れ点 2 個・地理面を 2^24 付近へ平行移動・" +
-        "2 個目を 5 ULP ずらす入力。旧方式で中継点 3 個、前回案（セグメント数比例の幅）では 2 個になる。" +
-        "新版の新方式でも 3 個（5 ULP は §1.2 の誤差モデルの外なので分離したまま）。" +
+        "2 個目を 5 ULP ずらす入力。旧方式で中継点 3 個、許容幅をセグメント数に比例させる案（#125）では 2 個になる。" +
+        "新版の新方式でも 3 個（5 ULP は 半 ULP の誤差モデルの外なので分離したまま）。" +
         "新版で保存した網を旧版が読むと全部組み直しに落ちる想定の題材でもある。",
       generatedWith,
       drift: fiveDrift,
@@ -250,6 +272,7 @@ writeFileSync(
         legacy: countLegacy(options5),
         perPoint: hasModes ? perPointNodes(options5) : null,
         prevApproach: 2,
+        ...perPointNote,
       },
       options: options5,
       compiled: five.compiled,
@@ -261,7 +284,7 @@ writeFileSync(
 );
 console.log("5ulp: drift", fiveDrift, "prevApproachWidth", fivePrevWidth, "perPoint", perPointNodes(options5));
 
-// yaxisMode: "follow"（地理面の Y 反転）の版（Minor 4 の 6 種目の題材）
+// yaxisMode: "follow"（地理面の Y 反転）の版（復元と方式の保持の試験の 6 種目の題材）
 // follow では対応点の外部 CRS の Y だけを反転して渡す（必須エッジの折れ点は内部のまま。
 // setPoints が戻すため、内部の幾何は非 follow と同じになる）
 const optionsSplitFollow = {
@@ -285,6 +308,7 @@ writeFileSync(
         legacy: countLegacy(optionsSplit),
         // 旧方式のソースでは測れない。新方式の件数は復元試験が現在の実装で確かめる
         perPoint: hasModes ? perPointNodes(optionsSplit) : null,
+        ...perPointNote,
       },
       options: optionsSplit,
       compiled: split.compiled,

@@ -1,10 +1,13 @@
 import { Position } from 'geojson';
-/** 累積和の丸めの回数を見込む係数 γ₃ = 3u/(1-3u)（u = 2^-53）。 */
-export declare const GAMMA3: number;
 /** x より大きい次の表現可能数（外向き丸めの上側）。0 は最小正数、非有限はそのまま。 */
 export declare function nextUp(x: number): number;
 /** x より小さい次の表現可能数（外向き丸めの下側）。 */
 export declare function nextDown(x: number): number;
+/**
+ * 丸めを 3 回重ねたときの相対誤差の係数 γ₃ = 3u/(1-3u)（u = 2^-53）。積・和差・積の 3 段で作った
+ * 座標の誤差を見込む。上界として使うので、割り算の結果は上向きに丸める（3u と 1-3u は厳密に表せる）。
+ */
+export declare const GAMMA3: number;
 /** 閉区間 [下端, 上端]。 */
 export type Interval = [number, number];
 /** 区間演算。すべて外向きに丸める。 */
@@ -47,7 +50,7 @@ export interface RatioBounds {
     ok: boolean;
 }
 /**
- * 各点の理想比の区間 I と、実測比からの距離の上界 E（§1.3）。
+ * 各点の理想比の区間 I と、実測比からの距離の上界 E。
  * 端点は厳密に 0 と 1。実出力の r から区間まで測る。
  */
 export declare function ratioBounds(nodes: Position[], modelFactor?: number): RatioBounds;

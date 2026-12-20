@@ -8,7 +8,7 @@ import { Tin } from "../src/index.ts";
 // 同じ入力を同じ Node・同じ依存で v2・v3 の両方について組み、次をバイト比較する:
 // - `generatePointsSet()` 直後の中継点列（この変更が守る範囲）
 // - `updateTin()` 後の `getCompiled()` 全体
-// 例外の新発生・ジョブの欠落・値の差は不合格。前回案の説明にある成功数を固定値として流用しない。
+// 例外の新発生・ジョブの欠落・値の差は不合格。成功数は固定値にせず、その場で両方を組んで比べる。
 //
 // 実行方法（基準 SHA のソースを別に置く）:
 //   EDGE_NODES_COMPARE_BASE=/path/to/MaplatTin-<sha>/src node_modules/.bin/vitest run tests/edge-nodes-map-comparison.test.ts
@@ -131,11 +131,10 @@ describe.skipIf(!BASE)("実地図の全入力: 基準 SHA と出力が 1 ビッ�
     }
     // ジョブの欠落が無いこと（一覧の件数が揃っている）
     expect(Object.keys(results).length).toBe(jobs.length);
-    console.log(
-      "map comparison:",
-      Object.values(results).filter((r) => r.status === "ok").length,
-      "ok of",
-      jobs.length,
-    );
+    // 全件が両方のソースで組めて比べられたこと（両方とも例外、で素通りした件が無い）と、
+    // 中継点のある入力が実際に含まれていること
+    const compared = Object.values(results).filter((r) => r.status === "ok");
+    expect(compared.length).toBe(jobs.length);
+    expect(compared.filter((r) => (r.edgeNodesCount ?? 0) > 0).length).toBeGreaterThan(0);
   }, 600000);
 });

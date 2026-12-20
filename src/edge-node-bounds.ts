@@ -9,12 +9,6 @@
  */
 import type { Position } from "geojson";
 
-/** 累積和の丸めの回数を見込む係数 γ₃ = 3u/(1-3u)（u = 2^-53）。 */
-export const GAMMA3: number = (() => {
-  const u = 2 ** -53;
-  return (3 * u) / (1 - 3 * u);
-})();
-
 const f64 = new Float64Array(1);
 const u64 = new BigUint64Array(f64.buffer);
 
@@ -31,6 +25,15 @@ export function nextUp(x: number): number {
 export function nextDown(x: number): number {
   return -nextUp(-x);
 }
+
+/**
+ * 丸めを 3 回重ねたときの相対誤差の係数 γ₃ = 3u/(1-3u)（u = 2^-53）。積・和差・積の 3 段で作った
+ * 座標の誤差を見込む。上界として使うので、割り算の結果は上向きに丸める（3u と 1-3u は厳密に表せる）。
+ */
+export const GAMMA3: number = (() => {
+  const u = 2 ** -53;
+  return nextUp((3 * u) / (1 - 3 * u));
+})();
 
 /** 閉区間 [下端, 上端]。 */
 export type Interval = [number, number];
@@ -82,9 +85,9 @@ export interface PointRadii {
  */
 export function pointRadii(nodes: Position[], modelFactor = 2): PointRadii {
   const n = nodes.length - 1;
-  const d0 = iv.add(
-    [Math.abs(nodes[n][0] - nodes[0][0]), Math.abs(nodes[n][0] - nodes[0][0])],
-    [Math.abs(nodes[n][1] - nodes[0][1]), Math.abs(nodes[n][1] - nodes[0][1])],
+  // 端点の L1 距離の上界。成分ごとの差も、和も、上向きに丸める
+  const d0 = nextUp(
+    nextUp(Math.abs(nodes[n][0] - nodes[0][0])) + nextUp(Math.abs(nodes[n][1] - nodes[0][1])),
   );
   let q = 0;
   for (const p of [nodes[0], nodes[n]]) {
@@ -94,7 +97,7 @@ export function pointRadii(nodes: Position[], modelFactor = 2): PointRadii {
     }
   }
   const denom = nextDown(1 - nextUp(4 * modelFactor * GAMMA3));
-  const Cplus = nextUp(nextUp(d0[1] + q) / denom);
+  const Cplus = nextUp(nextUp(d0 + q) / denom);
   const g = nextUp(nextUp(modelFactor * GAMMA3) * Cplus);
   return {
     e: nodes.map((p) => [
@@ -133,7 +136,7 @@ function actualRatios(nodes: Position[]): number[] {
 }
 
 /**
- * 各点の理想比の区間 I と、実測比からの距離の上界 E（§1.3）。
+ * 各点の理想比の区間 I と、実測比からの距離の上界 E。
  * 端点は厳密に 0 と 1。実出力の r から区間まで測る。
  */
 export function ratioBounds(nodes: Position[], modelFactor = 2): RatioBounds {
@@ -217,9 +220,11 @@ export function similarityConsistent(
       far = i;
     }
   }
-  const U = d(P, eP, far, 0), V = d(M, eM, far, 0);
-  // 基準が退化（0 を含まないのに長さ 0）している場合は検査不能
   if (!(farNorm > 0)) return false;
+  const U = d(P, eP, far, 0), V = d(M, eM, far, 0);
+  // 基準ベクトルが誤差の範囲で 0 と区別できない（実部・虚部の区間がともに 0 を含む）ときは、
+  // どの列も等式を満たしてしまい検査にならないので、整合とは認めない
+  if (iv.has0(U[0]) && iv.has0(U[1])) return false;
   let direct = true, mirror = true;
   for (let i = 1; i <= n; i++) {
     const mi = d(M, eM, i, 0), pi = d(P, eP, i, 0);

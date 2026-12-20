@@ -3,7 +3,7 @@
  "generatedWith": {
   "version": "1.1.2",
   "sha": "54899c499afaf2ccbf750d4ec7613ad07bcd8457",
-  "source": "../../../tmp/opencode/master-wt/src",
+  "source": "MAPLAT_TIN_SRC",
   "note": "restoreMesh を含む最初の公開版（1.2.0）の npm tarball で作り直すこと。いまは基準 SHA（旧方式の実装）のソースで作った。手順: cp ci/pnpm-workspace.ci.yaml pnpm-workspace.yaml && pnpm install --frozen-lockfile && node scripts/ci/link-upstreams.mjs && node tests/fixtures/gen-legacy-saved.mjs",
   "node": "v24.22.1",
   "platform": "linux-arm64"

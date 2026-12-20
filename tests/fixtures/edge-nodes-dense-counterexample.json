@@ -1,6 +1,6 @@
 {
  "source": "similarity seed=20261128 case=300 len=0.5 scale=0.25 angle=0.7972562233218127",
- "note": "Issue #109 \u306e\u691c\u8a3c\u30d1\u30c3\u30b1\u30fc\u30b8\u306e\u7e2e\u5c0f\u3057\u305f\u53cd\u4f8b\u3002tolerance \u3068 drift \u306f\u7e2e\u5c0f\u6642\u306e\u5024\uff08\u4fee\u6b63\u524d\u306e\u8a31\u5bb9\u5e45 4.686797308695197e-12 \u306b\u5bfe\u3057\u3001\u6bd4\u306e\u5dee\u306e\u6700\u5927\u306f 4.747313653297169e-12\uff09\u3002",
+ "note": "Issue #109 \u306e\u518d\u73fe\u624b\u9806\u306e\u7e2e\u5c0f\u3057\u305f\u53cd\u4f8b\u3002tolerance \u3068 drift \u306f\u7e2e\u5c0f\u6642\u306e\u5024\uff08\u4fee\u6b63\u524d\u306e\u8a31\u5bb9\u5e45 4.686797308695197e-12 \u306b\u5bfe\u3057\u3001\u6bd4\u306e\u5dee\u306e\u6700\u5927\u306f 4.747313653297169e-12\uff09\u3002",
  "expected": 13,
  "tolerance": 4.686797308695197e-12,
  "drift": 4.747313653297169e-12,

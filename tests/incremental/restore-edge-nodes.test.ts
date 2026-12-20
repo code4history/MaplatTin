@@ -87,7 +87,7 @@ describe("旧保存物の fixture の前提", () => {
     }
   });
 
-  it("5 ULP: 比の差が旧幅より大きく前回案の幅より小さい（旧方式 3 個・前回案 2 個）", () => {
+  it("5 ULP: 比の差が旧幅より大きく、幅を区間数に比例させる案（#125）の幅より小さい（旧方式 3 個・その案では 2 個）", () => {
     expect(five.edgeNodes.legacy).toBe(3);
     expect(five.edgeNodes.prevApproach).toBe(2);
     const paper = five.options.points!.slice(-2).map((p) => p[0]);
@@ -216,13 +216,39 @@ describe("方式の保持", () => {
       [options.points![2][1], ...options.edges![1][1], options.points![3][1]],
       "perPoint",
     );
+    expect([legacyA.length, perPointB.length]).toEqual([16, 15]);
     const mixed = clone(compiled);
-    mixed.edgeNodes = [...legacyA, ...perPointB].map(([, bakw], i) => [
-      mixed.edgeNodes![Math.min(i, mixed.edgeNodes!.length - 1)][0],
-      bakw,
-    ]) as CompiledWithSupplement["edgeNodes"];
+    mixed.edgeNodes = [...legacyA, ...perPointB].map(([forw, bakw]) => [forw, bakw]) as CompiledWithSupplement["edgeNodes"];
     const tampered = new Tin({ incremental: true, incrementalBand: true });
     expect(tampered.restoreMesh(mixed, { points: options.points, edges: options.edges })).toEqual({ ok: false, reason: "edgeNodes" });
+    expect(tampered.incrementalMesh).toBeUndefined();
+    // 逆の混ぜ方（1 本目は新方式・2 本目は旧方式）も断る
+    const perPointA = interpolateEdgeNodesWith(
+      [options.points![0][0], ...options.edges![0][0], options.points![1][0]],
+      [options.points![0][1], ...options.edges![0][1], options.points![1][1]],
+      "perPoint",
+    );
+    const legacyB = interpolateEdgeNodesWith(
+      [options.points![2][0], ...options.edges![1][0], options.points![3][0]],
+      [options.points![2][1], ...options.edges![1][1], options.points![3][1]],
+      "legacy",
+    );
+    const mixed2 = clone(compiled);
+    mixed2.edgeNodes = [...perPointA, ...legacyB].map(([forw, bakw]) => [forw, bakw]) as CompiledWithSupplement["edgeNodes"];
+    const tampered2 = new Tin({ incremental: true, incrementalBand: true });
+    expect(tampered2.restoreMesh(mixed2, { points: options.points, edges: options.edges })).toEqual({ ok: false, reason: "edgeNodes" });
+    // 新方式の中継点の座標を 1 ULP だけ書き換えた保存物も、どちらの方式とも一致しない
+    const nudged = clone(compiled);
+    const x = nudged.edgeNodes![3][1][0];
+    nudged.edgeNodes![3][1][0] = x + 2 ** -28;
+    expect(nudged.edgeNodes![3][1][0]).not.toBe(x);
+    const tampered3 = new Tin({ incremental: true, incrementalBand: true });
+    expect(tampered3.restoreMesh(nudged, { points: options.points, edges: options.edges })).toEqual({ ok: false, reason: "edgeNodes" });
+    // 中継点の並びを入れ替えた保存物も断る（1 本目の辺の 3 番目と 4 番目）
+    const swapped = clone(compiled);
+    [swapped.edgeNodes![2], swapped.edgeNodes![3]] = [swapped.edgeNodes![3], swapped.edgeNodes![2]];
+    const tampered4 = new Tin({ incremental: true, incrementalBand: true });
+    expect(tampered4.restoreMesh(swapped, { points: options.points, edges: options.edges })).toEqual({ ok: false, reason: "edgeNodes" });
   });
 
   it("2. 旧方式一致網の編集後 2 周保存復元", () => {
@@ -285,30 +311,58 @@ describe("方式の保持", () => {
   });
 
   it("5. 新旧一致の保存物の復元後に差の出る辺を作って保存復元", () => {
-    // 5 ULP の保存物は新旧どちらでも同じ 3 個（方式の差が出ない）
+    // 折れ点 2 個の辺（新旧どちらでも同じ中継点 2 個）を持つ網を保存し、復元する（両方式が一致するので
+    // 新方式の網になる）。その辺の折れ点を、方式の差が出るジグザグ（旧 16 個・新 15 個）へ局所で
+    // 差し替え、保存→復元する。網が大きいので、差し替えは局所で済む
+    const zigzag = split.options.edges![0][0] as Position[];
+    const start = split.options.points![0][0] as Position;
+    const end = split.options.points![1][0] as Position;
+    const geo = ([x, y]: Position): Position => [2 ** 24 + x, -(2 ** 24) - y];
+    const grid: Position[] = [];
+    for (let gx = 0; gx <= 8; gx++) {
+      for (let gy = 0; gy <= 8; gy++) {
+        const x = 100 + gx * 480 + ((gx * 7 + gy * 13) % 11) * 5;
+        const y = 120 + gy * 470 + ((gx * 5 + gy * 3) % 7) * 6;
+        // 辺のまわりは空けておく
+        if (x > 900 && x < 1920 && y > 900 && y < 1220) continue;
+        grid.push([x, y]);
+      }
+    }
+    const plain: Position[] = [[1280, 1056], [1536, 1056]];
+    const options: Options = {
+      wh: [4096, 4096],
+      strictMode: "strict",
+      vertexMode: "plain",
+      points: [[start, geo(start)], [end, geo(end)], ...grid.map((p) => [p, geo(p)] as PointSet)],
+      edges: [[plain, plain.map(geo), [0, 1]]],
+    };
+    expect(countsOf(options)).toEqual({ perPoint: 2, legacy: 2 });
+    const source = build(options);
+    expect(source.strict_status).toBe("strict");
     const tin = new Tin({ incremental: true, incrementalBand: true });
-    expect(tin.restoreMesh(clone(five.incrementalCompiled))).toEqual({ ok: true });
-    const edit = localEdit(tin);
-    expect(edit.ok).toBe(true);
-    if (!edit.ok) return;
-    const applied = tin.applyEdits([{ type: "movePoint", id: edit.id, bakw: edit.bakw }]);
-    expect(applied.mode).toBe("local");
-    tin.refreshBand();
-    expect(tin.collectIncrementalEvidence().eligible).toBe(true);
-    // 折れ点を差し替えて、方式の差が出る辺（分離例のジグザグ）を作る
-    const zigzag = split.options.edges![0];
+    expect(tin.restoreMesh(clone(source.getCompiled()) as CompiledWithSupplement, { points: options.points, edges: options.edges })).toEqual({ ok: true });
+    expect(tin.incrementalMesh!.edges[0].nodes.length).toBe(2);
+    // 方式の差が出る折れ点へ差し替える
     const replaced = tin.applyEdits([
-      { type: "replaceEdgeNodes", id: 0, forwNodes: zigzag[0], bakwNodes: zigzag[1] },
+      { type: "replaceEdgeNodes", id: 0, forwNodes: zigzag, bakwNodes: zigzag.map(geo) },
     ]);
-    // 張り替えが局所で済まなくても、保存復元の形が壊れないことだけを確かめる
+    expect(replaced.mode).toBe("local");
+    const differing: Options = { ...options, edges: [[zigzag, zigzag.map(geo), [0, 1]]] };
+    const { perPoint, legacy } = countsOf(differing);
+    expect([perPoint, legacy]).toEqual([15, 16]);
+    // 新方式の網なので、局所編集も新方式（15 個）
+    expect(tin.incrementalMesh!.edges[0].nodes.length).toBe(perPoint);
     tin.refreshBand();
     const evidence = tin.collectIncrementalEvidence();
-    if (replaced.mode === "local" && evidence.eligible) {
-      const again = new Tin({ incremental: true, incrementalBand: true });
-      expect(again.restoreMesh(clone(evidence.compiled!))).toEqual({ ok: true });
-    }
-    // 失敗した場合も、旧保存物からの復元という経路自体は 2. の試験で保証している
-    expect(["local", "full"]).toContain(replaced.mode);
+    expect(evidence.eligible).toBe(true);
+    const saved = evidence.compiled!;
+    expect((saved.edgeNodes ?? []).length).toBe(perPoint);
+    // 保存→復元で壊れず、新方式のまま
+    const again = new Tin({ incremental: true, incrementalBand: true });
+    expect(again.restoreMesh(clone(saved))).toEqual({ ok: true });
+    expect(again.strict_status).toBe("strict");
+    expect(generatedNodes(again)).toBe(perPoint);
+    expect(JSON.stringify(again.getCompiled())).toBe(JSON.stringify(saved));
   });
 
   it("6. yaxisMode follow の旧保存物も同じ経路で通る", () => {
