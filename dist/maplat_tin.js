@@ -2534,7 +2534,7 @@ function li(r) {
     });
   return [...i.values()];
 }
-function $o(r) {
+function Xo(r) {
   return Be(r, 1 / 0);
 }
 const es = 1e5, hi = 16;
@@ -4565,8 +4565,11 @@ class xn {
     this.sum = t.sum, this.count = t.count;
   }
 }
-const vs = (r, t, e) => Math.sign(ct(r[0], r[1], t[0], t[1], e[0], e[1]));
-class mo {
+const vs = (r, t, e) => Math.sign(ct(r[0], r[1], t[0], t[1], e[0], e[1])), mo = 1024 * 2 ** -51, wo = 1024 * Number.EPSILON;
+function vo(r, t) {
+  return typeof t != "number" || !Number.isFinite(r) || !Number.isFinite(t) ? !1 : Math.abs(r - t) <= mo + wo * Math.max(Math.abs(r), Math.abs(t));
+}
+class bo {
   /** 対応点の頂点の id（compiled の `points` の並び） */
   gcps = [];
   /** 対応点の id（`PointId`）から、頂点の id を引く表 */
@@ -4609,6 +4612,8 @@ class mo {
   /**
    * world file 外周の網で、地理面の位置が world file の値（`worldFileProjection()(forw)`）と違う補助頂点の数。
    * world file 外周でなければ 0。全部組み直した compiled では、差は 0（同じ式で計算した値を、そのまま持つ）。
+   * 照合はビット一致のままでよい: world file の変換は四則だけで、`Math.atan2` のような実装近似の
+   * 関数を経ないので、エンジンや版が違っても同じ値になる。
    */
   worldFileMismatches() {
     const t = this.worldFileProjection();
@@ -4652,6 +4657,34 @@ class mo {
           );
         })
       );
+  }
+  /**
+   * 保存した扇形の角度（compiled の `vertices_params`）が、今の網から作り直した角度と同じかを
+   * 許容幅つきで照合し、違う角の数を返す（0 なら同じ）。
+   *
+   * 形（面の数・面ごとの角の数）が違う、数値でない角があるときは、全部違うものとして数える。
+   * world file 外周（角度を持たない）では常に 0。
+   */
+  verticesParamsMismatch(t) {
+    const e = this.verticesParams();
+    if (!e) return 0;
+    if (!Array.isArray(t))
+      return e.reduce((s, o) => s + Math.max(o.length, 1), 0);
+    let n = 0;
+    for (let s = e.length; s < t.length; s++) {
+      const o = t[s];
+      n += Array.isArray(o) ? Math.max(o.length, 1) : 1;
+    }
+    return e.forEach((s, o) => {
+      const i = t[o];
+      if (!Array.isArray(i) || i.length !== s.length) {
+        n += Math.max(s.length, 1);
+        return;
+      }
+      s.forEach((a, c) => {
+        vo(a, i[c]) || n++;
+      });
+    }), n;
   }
   /** 対応点と必須エッジ（`setPoints`・`setEdges` に入れる形。座標は内部の座標系）と、その id の並び。 */
   inputs() {
@@ -4743,7 +4776,7 @@ function bs(r, t, e = {}) {
     h += y, l += y * vs(v[1], M[1], E[1]);
   }
   if ((l < 0 ? -1 : 1) !== s) return { reason: "orientation" };
-  const d = new Ye(s, h < 0 ? -1 : 1), u = new mo(d, {
+  const d = new Ye(s, h < 0 ? -1 : 1), u = new bo(d, {
     version: r.version,
     yaxisMode: r.yaxisMode,
     vertexMode: r.vertexMode,
@@ -4853,7 +4886,7 @@ function bs(r, t, e = {}) {
     d.hasEdge(x[m], x[v]) && d.setFlag(x[m], x[v], Ot);
   return d.boundarySimple = d.computeBoundarySimple(), { model: u };
 }
-const wo = 3, pt = (r) => ({ ok: !1, reason: r }), Ws = { overlap: 0, forbidden: 0, polish: 0 }, ys = (r, t, e) => ct(r[0], r[1], t[0], t[1], e[0], e[1]), Ve = (r, t) => r[0] === t[0] && r[1] === t[1];
+const yo = 3, pt = (r) => ({ ok: !1, reason: r }), Ws = { overlap: 0, forbidden: 0, polish: 0 }, ys = (r, t, e) => ct(r[0], r[1], t[0], t[1], e[0], e[1]), Ve = (r, t) => r[0] === t[0] && r[1] === t[1];
 function qe(r, t, e) {
   const n = (a) => r.vertices.get(a).forw, s = (a) => {
     const c = r.positive(a);
@@ -4930,7 +4963,7 @@ function Ue(r, t, e) {
 }
 function je(r, t, e, n) {
   let s = t, o;
-  for (let i = 0; i <= wo; i++) {
+  for (let i = 0; i <= yo; i++) {
     const a = r.replace(s, e);
     if (a.ok)
       return {
@@ -5085,7 +5118,7 @@ function Ge(r, t, e, n) {
   }
   return x;
 }
-function vo(r, t, e, n) {
+function xo(r, t, e, n) {
   const { mesh: s } = r, o = r.pointVertex.get(t);
   if (o === void 0) return pt("unknownPoint");
   const i = s.vertices.get(o), a = dt(e.forw ?? i.forw), c = dt(e.bakw ?? i.bakw), l = r.edges.filter(
@@ -5126,7 +5159,7 @@ function vo(r, t, e, n) {
   }
   return Ge(r, l, { vertex: o, forw: a, bakw: c }, n);
 }
-function bo(r, t, e, n, s, o) {
+function ko(r, t, e, n, s, o) {
   const { mesh: i } = r;
   if (r.pointVertex.has(t)) return pt("idInUse");
   const a = i.triangles.keys().next().value;
@@ -5149,7 +5182,7 @@ function bo(r, t, e, n, s, o) {
   );
   return d.ok ? (c(), r.gcps.splice(s ?? r.gcps.length, 0, h), r.pointVertex.set(t, h), d) : (i.dropVertex(h), d);
 }
-function yo(r, t, e) {
+function Mo(r, t, e) {
   const { mesh: n } = r, s = r.pointVertex.get(t);
   if (s === void 0) return pt("unknownPoint");
   if (r.edges.some((f) => f.start === s || f.end === s) || r.supplements.some(
@@ -5172,7 +5205,7 @@ function yo(r, t, e) {
   );
   return c.ok && (o(), r.gcps.splice(r.gcps.indexOf(s), 1), r.pointVertex.delete(t)), c;
 }
-function xo(r, t) {
+function So(r, t) {
   const { mesh: e } = r, n = r.pointVertex.get(t), s = [];
   if (n === void 0) return s;
   for (const o of [...r.supplements]) {
@@ -5188,7 +5221,7 @@ function xo(r, t) {
   }
   return s;
 }
-function ko(r, t, e, n, s = [], o = [], i, a) {
+function Eo(r, t, e, n, s = [], o = [], i, a) {
   if (r.edges.some((d) => d.id === t)) return pt("idInUse");
   const c = r.pointVertex.get(e), f = r.pointVertex.get(n);
   if (c === void 0 || f === void 0 || c === f)
@@ -5208,7 +5241,7 @@ function ko(r, t, e, n, s = [], o = [], i, a) {
   );
   return h.ok && r.edges.splice(i ?? r.edges.length, 0, l), h;
 }
-function Mo(r, t, e) {
+function _o(r, t, e) {
   const n = r.edges.find((o) => o.id === t);
   if (!n) return pt("unknownEdge");
   const s = Ge(
@@ -5219,7 +5252,7 @@ function Mo(r, t, e) {
   );
   return s.ok && r.edges.splice(r.edges.indexOf(n), 1), s;
 }
-function So(r, t, e, n, s) {
+function Ao(r, t, e, n, s) {
   const o = r.edges.find((i) => i.id === t);
   return o ? Ge(
     r,
@@ -5228,7 +5261,7 @@ function So(r, t, e, n, s) {
     s
   ) : pt("unknownEdge");
 }
-function Eo(r, t) {
+function Io(r, t) {
   const { mesh: e } = r, n = r.worldFileProjection();
   if (!r.centroid && !n) return { ok: !1, reason: "bandNotAnnulus" };
   const s = ($) => e.vertices.get($), o = new Set(r.supplements.map(({ vertex: $ }) => $)), i = [...r.gcps, ...r.nodeOrder()], a = i.filter(($) => !o.has($));
@@ -5296,7 +5329,7 @@ function Eo(r, t) {
   return { ok: !1, reason: V };
 }
 const Le = (r, t) => t ? [r[0], -1 * r[1]] : r;
-function _o(r, t, e) {
+function No(r, t, e) {
   const n = r.points.slice(), s = r.pointIds.slice(), o = r.edges.map(
     ([u, w, [g, k]]) => ({ forwNodes: u, bakwNodes: w, start: r.pointIds[g], end: r.pointIds[k] })
   ), i = r.edgeIds.slice(), a = (u) => {
@@ -5384,22 +5417,22 @@ function Ms(r, t, e, n, s = !1) {
   const { mesh: o } = r, i = [...o.bad].sort((y, I) => y - I), a = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Set(), f = (y) => JSON.stringify(y), l = /* @__PURE__ */ new Map(), h = /* @__PURE__ */ new Set(), d = /* @__PURE__ */ new Set(), u = (y, I) => {
     switch (y.type) {
       case "addPoint":
-        return bo(r, y.id, y.forw, Le(y.bakw, e), y.position, I);
+        return ko(r, y.id, y.forw, Le(y.bakw, e), y.position, I);
       case "removePoint":
-        return yo(r, y.id, I);
+        return Mo(r, y.id, I);
       case "movePoint":
-        return vo(
+        return xo(
           r,
           y.id,
           { forw: y.forw, bakw: y.bakw ? Le(y.bakw, e) : void 0 },
           I
         );
       case "addEdge":
-        return ko(r, y.id, y.start, y.end, y.forwNodes, y.bakwNodes, y.position, I);
+        return Eo(r, y.id, y.start, y.end, y.forwNodes, y.bakwNodes, y.position, I);
       case "removeEdge":
-        return Mo(r, y.id, I);
+        return _o(r, y.id, I);
       case "replaceEdgeNodes":
-        return So(r, y.id, y.forwNodes, y.bakwNodes, I);
+        return Ao(r, y.id, y.forwNodes, y.bakwNodes, I);
     }
   };
   let w = s && n !== void 0, g = !1;
@@ -5415,7 +5448,7 @@ function Ms(r, t, e, n, s = !1) {
     let I = u(y);
     if (!I.ok && I.reason === "unsupported" && n && (r.centroid || r.isWorldFile)) {
       if (y.type === "removePoint")
-        for (const F of xo(r, y.id)) {
+        for (const F of So(r, y.id)) {
           if (!F.ok) return { ok: !1, reason: ks(F.reason) };
           k(F), g = !0, w = !0;
         }
@@ -5425,7 +5458,7 @@ function Ms(r, t, e, n, s = !1) {
     k(I);
   }
   if (w) {
-    const y = Eo(r, n.vertexMode);
+    const y = Io(r, n.vertexMode);
     if (!y.ok) return { ok: !1, reason: y.reason };
     for (const I of y.removed)
       c.delete(I) || a.add(I);
@@ -5485,8 +5518,8 @@ function Ms(r, t, e, n, s = !1) {
     }
   };
 }
-const Ss = 2.00704, Es = 3.00001, Ao = 12, Io = 4, _s = 1, As = 4, No = 8, Fo = 24;
-function Oo(r) {
+const Ss = 2.00704, Es = 3.00001, Fo = 12, Oo = 4, _s = 1, As = 4, To = 8, Bo = 24;
+function Ro(r) {
   if (r.size === 0) return [];
   if (r.size >= 36) return [[...r].sort((e, n) => e - n)];
   const t = [];
@@ -5498,7 +5531,7 @@ function Oo(r) {
   }
   return t;
 }
-const Is = /* @__PURE__ */ Symbol("supplement pairs out of budget"), To = 32, Ns = 1e-6, Bo = 24;
+const Is = /* @__PURE__ */ Symbol("supplement pairs out of budget"), Po = 32, Ns = 1e-6, Do = 24;
 class ot extends Sn {
   importance;
   priority;
@@ -5613,7 +5646,7 @@ class ot extends Sn {
         strict_status: this.strict_status,
         boundaryStale: this.bandStale
       };
-    const n = this.yaxisMode === ot.YAXIS_FOLLOW, s = _o(this.currentInputs(), t, n);
+    const n = this.yaxisMode === ot.YAXIS_FOLLOW, s = No(this.currentInputs(), t, n);
     let o = "noMesh";
     if (this.mesh) {
       const a = this.bounds ? this.boundsPolygon : void 0;
@@ -5807,7 +5840,7 @@ class ot extends Sn {
    *   渡すと、compiled と合うかを確かめる（follow の反転は、ここで掛ける。呼び出し側で compiled と直接比べないこと）
    */
   restoreMesh(t, e) {
-    const n = (w) => (w !== "disabled" && (this.originIncremental = !1, this.strict_status === ot.STATUS_STRICT && (this.strict_status = w === "notStrict" || w === "boundary" ? ot.STATUS_ERROR : void 0)), { ok: !1, reason: w });
+    const n = (u) => (u !== "disabled" && (this.originIncremental = !1, this.strict_status === ot.STATUS_STRICT && (this.strict_status = u === "notStrict" || u === "boundary" ? ot.STATUS_ERROR : void 0)), { ok: !1, reason: u });
     if (this.useV2Algorithm && t.outerTransform === "worldFile")
       return { ok: !1, reason: "v2" };
     try {
@@ -5817,9 +5850,9 @@ class ot extends Sn {
     }
     if (!this.incremental) return n("disabled");
     const s = this.yaxisMode === ot.YAXIS_FOLLOW;
-    if (e?.points && !(e.points.length === this.points.length && e.points.every(([g, k], S) => {
-      const [b, x] = this.points[S];
-      return g[0] === b[0] && g[1] === b[1] && k[0] === x[0] && (s ? -1 * k[1] : k[1]) === x[1];
+    if (e?.points && !(e.points.length === this.points.length && e.points.every(([w, g], k) => {
+      const [S, b] = this.points[k];
+      return w[0] === S[0] && w[1] === S[1] && g[0] === b[0] && (s ? -1 * g[1] : g[1]) === b[1];
     })) || e?.edges && JSON.stringify(En(e.edges)) !== JSON.stringify(this.edges ?? []))
       return n("inputMismatch");
     const o = this.edgeNodes ?? [];
@@ -5830,7 +5863,7 @@ class ot extends Sn {
       return this.edgeNodes = o, n("inconsistent");
     }
     const a = this.edgeNodes ?? [];
-    if (this.edgeNodes = o, !(a.length + this.supplementRecords.length === o.length && a.every((w, g) => w.every((k, S) => k[0] === o[g][S][0] && k[1] === o[g][S][1])))) return n("edgeNodes");
+    if (this.edgeNodes = o, !(a.length + this.supplementRecords.length === o.length && a.every((u, w) => u.every((g, k) => g[0] === o[w][k][0] && g[1] === o[w][k][1])))) return n("edgeNodes");
     const f = bs(t, i);
     if (!("model" in f)) return n(f.reason);
     const { model: l } = f, h = l.mesh.audit();
@@ -5839,8 +5872,8 @@ class ot extends Sn {
     if (!h.boundarySimple) return n("boundary");
     if (h.missingRequired > 0) return n("requiredEdge");
     if (h.forbiddenBoundary > 0) return n("forbidden");
-    const d = l.verticesParams(), u = t.vertices_params;
-    return d && JSON.stringify(d) !== JSON.stringify(u) ? n("verticesParams") : l.worldFileMismatches() > 0 ? n("inconsistent") : (this.mesh = l, this.meshFailure = void 0, { ok: !0 });
+    const d = t.vertices_params;
+    return l.verticesParamsMismatch(d) > 0 ? n("verticesParams") : l.worldFileMismatches() > 0 ? n("inconsistent") : (this.mesh = l, this.meshFailure = void 0, { ok: !0 });
   }
   /**
    * 帯（補助頂点・重心）を、今の内側の点から作り直す（保存の直前に、帯を最新にするために呼ぶ。設計書 §9.5 (a)）。
@@ -5985,7 +6018,7 @@ class ot extends Sn {
       bakw: []
     };
     for (let s = 0; s < this.points.length; s++)
-      Ro(this.points[s], s);
+      Co(this.points[s], s);
     for (let s = 0; s < this.points.length; s++) {
       const o = this.points[s][0], i = this.points[s][1], a = Dt(o, i, s);
       t.forw.push(a), t.bakw.push(Ht(a));
@@ -5994,7 +6027,7 @@ class ot extends Sn {
     let n = 0;
     this.edgeNodes = [], this.edges || (this.edges = []);
     for (let s = 0; s < this.edges.length; s++)
-      Do(this.edges[s][2], this.points.length, s), Po(this.edges[s], s);
+      Vo(this.edges[s][2], this.points.length, s), $o(this.edges[s], s);
     for (let s = 0; s < this.edges.length; s++) {
       const o = this.edges[s][2], i = Object.assign([], this.edges[s][0]), a = Object.assign([], this.edges[s][1]);
       if (i.length === 0 && a.length === 0) {
@@ -6173,22 +6206,22 @@ class ot extends Sn {
       );
       try {
         let K = P;
-        for (let Q = 0; Q < Io && !(U() + _ >= As * _); Q++) {
+        for (let Q = 0; Q < Oo && !(U() + _ >= As * _); Q++) {
           const nt = K.boundary.vertices.map(({ forw: j }) => j), D = W.size;
           for (const j of li(this.tins.forw)) {
             if (q(j, nt)) continue;
             const rt = De(j, x.forw);
             for (let it = -_s; it <= _s; it++) W.add((rt + it + 36) % 36);
           }
-          if (W.size === D || W.size >= Fo) break;
+          if (W.size === D || W.size >= Bo) break;
           const L = H({ skipBins: new Set(W) });
           if (!L.built.boundary)
             return $(Y), { result: P };
           if (L.strict) {
             let j = { result: L.built, state: V() };
-            for (const rt of Oo(W)) {
+            for (const rt of Ro(W)) {
               if (!rt.some((Pt) => tt.has(Pt))) continue;
-              if (U() >= No * _) break;
+              if (U() >= To * _) break;
               const it = new Set([...W].filter((Pt) => !rt.includes(Pt))), gt = H({ skipBins: it });
               if (gt.strict) {
                 for (const Pt of rt) W.delete(Pt);
@@ -6241,7 +6274,7 @@ class ot extends Sn {
         ) continue;
         const j = Wi(F), rt = zs(j, { vertices: L, addPoints: W, hull: H, forwOnly: !0 });
         if (!rt.ok) continue;
-        j.mesh.repairBad(), j.mesh.bad.size > 0 && j.mesh.bad.size <= To && j.mesh.healBad();
+        j.mesh.repairBad(), j.mesh.bad.size > 0 && j.mesh.bad.size <= Po && j.mesh.healBad();
         const it = Hi(j);
         if (!($ && it > 0) && ((!J || it < J.flips) && (J = { build: j, vertices: L, margin: nt, flips: it, applied: rt.applied }), it === 0))
           break;
@@ -6508,7 +6541,7 @@ class ot extends Sn {
       (g) => g.properties.target.index
     ), d = /* @__PURE__ */ new Set();
     let u = c, w;
-    for (let g = 0; g < Ao; g++) {
+    for (let g = 0; g < Fo; g++) {
       const k = qi(
         this.tins.forw,
         u.value.boundary.forwHull.applied,
@@ -6524,7 +6557,7 @@ class ot extends Sn {
     }
     if (w) {
       let g = w;
-      for (const k of [...d].slice(0, Bo)) {
+      for (const k of [...d].slice(0, Do)) {
         const S = new Set(d);
         S.delete(k);
         const b = i(S);
@@ -6586,13 +6619,13 @@ class ot extends Sn {
     this.updateTin();
   }
 }
-function Ro(r, t) {
+function Co(r, t) {
   if (!Array.isArray(r) || !ge(r[0]) || !ge(r[1]))
     throw new Error(
       `Invalid point at points[${t}]: coordinates must be ${wn}`
     );
 }
-function Po(r, t) {
+function $o(r, t) {
   const [e, n] = r;
   for (const o of [e, n])
     if (!Array.isArray(o) || !o.every(ge))
@@ -6602,7 +6635,7 @@ function Po(r, t) {
   const s = vn(e.length, n.length);
   if (s) throw new Error(`Invalid edge at edges[${t}]: ${s}`);
 }
-function Do(r, t, e) {
+function Vo(r, t, e) {
   const n = (s) => Number.isInteger(s) && s >= 0 && s < t;
   if (!Array.isArray(r) || !n(r[0]) || !n(r[1]))
     throw new Error(
@@ -6617,21 +6650,21 @@ export {
   Ye as IncrementalMesh,
   jn as MAX_ABS_COORDINATE,
   Gn as MAX_EDGE_BENDS,
-  mo as MeshModel,
+  bo as MeshModel,
   ot as Tin,
   Ae as constrainedTin,
   Ht as counterPoint,
   Dt as createPoint,
   ot as default,
-  $o as findIntersections,
+  Xo as findIntersections,
   Ss as format_version,
-  ko as insertEdge,
-  bo as insertPoint,
+  Eo as insertEdge,
+  ko as insertPoint,
   Ls as insertSearchIndex,
   bs as meshFromCompiled,
-  vo as movePoint,
-  Mo as removeEdge,
-  yo as removePoint,
-  So as replaceEdgeNodes,
+  xo as movePoint,
+  _o as removeEdge,
+  Mo as removePoint,
+  Ao as replaceEdgeNodes,
   Wn as vertexCalc
 };

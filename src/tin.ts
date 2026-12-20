@@ -834,6 +834,9 @@ export class Tin extends Transform {
     }
     if (!this.incremental) return fail("disabled");
     const follow = this.yaxisMode === Tin.YAXIS_FOLLOW;
+    // 対応点・必須エッジの照合はビット一致のままでよい: 比べているのは compiled に書いた数値と
+    // 呼び出し側が持つ同じ数値で、計算を経ない（JSON の往復は倍精度の値を保つ）。`Math.atan2`
+    // のような実装近似の関数を経ないので、エンジンや版が違っても桁が動くことがない
     if (inputs?.points) {
       const same = inputs.points.length === this.points.length && inputs.points.every(([forw, bakw], i) => {
         const [f, b] = this.points[i];
@@ -845,7 +848,12 @@ export class Tin extends Transform {
       return fail("inputMismatch");
     }
     // 中継点がどの必須エッジの何番目かは、対応点と必須エッジから、全部組み直しと同じ計算で引き直す。
-    // 作り直した中継点が compiled と 1 ビットでも違えば、compiled が外で書き換えられている
+    // 作り直した中継点が compiled と 1 ビットでも違えば、compiled が外で書き換えられている。
+    // 作り直しは突き合わせと線形補間（四則・`Math.sqrt`・`Math.pow(x, 2)`）だけで、`Math.atan2`
+    // のような逆三角関数を経ないので、角度ほどの桁の動きは出ていない（別の版のエンジンで書いた
+    // compiled では、この照合が通って角度の照合で落ちた）。位の差を許す幅は、折れ点の間隔で
+    // 増える突き合わせのずれを含めて決める必要があり、固定の幅では改ざん検知との両立が難しい
+    // ため、ここはビット一致のまま残す
     const saved = (this.edgeNodes ?? []) as PointSet[];
     let segments: Edge[];
     try {
@@ -870,10 +878,11 @@ export class Tin extends Transform {
     if (!audit.boundarySimple) return fail("boundary");
     if (audit.missingRequired > 0) return fail("requiredEdge");
     if (audit.forbiddenBoundary > 0) return fail("forbidden");
-    // 網の補助頂点・重心と、compiled の扇形の角度が、同じ帯から来ていること
-    const params = model.verticesParams();
+    // 網の補助頂点・重心と、compiled の扇形の角度が、同じ帯から来ていること。
+    // 角度は `Math.atan2`（ECMA-262 で実装近似の関数）で作るので、その桁の差で断らないよう
+    // 許容幅つきで照らす（MeshModel#verticesParamsMismatch の注記）
     const savedParams = (compiled as { vertices_params?: number[][] }).vertices_params;
-    if (params && JSON.stringify(params) !== JSON.stringify(savedParams)) return fail("verticesParams");
+    if (model.verticesParamsMismatch(savedParams) > 0) return fail("verticesParams");
     // world file 外周の補助頂点の地理面の位置は、world file の値そのもの
     if (model.worldFileMismatches() > 0) return fail("inconsistent");
     this.mesh = model;
