@@ -101,7 +101,10 @@ export const ANGLE_MATCH_ABS_TOLERANCE = 1024 * 2 ** -51;
 export const ANGLE_MATCH_REL_TOLERANCE = 1024 * Number.EPSILON;
 
 /** 2 つの角度が許容幅内で一致するか（{@link ANGLE_MATCH_ABS_TOLERANCE}・{@link ANGLE_MATCH_REL_TOLERANCE}）。 */
-function nearAngle(a: number, b: number): boolean {
+function nearAngle(a: number, b: unknown): boolean {
+  if (typeof b !== "number" || !Number.isFinite(a) || !Number.isFinite(b)) {
+    return false;
+  }
   return (
     Math.abs(a - b) <=
     ANGLE_MATCH_ABS_TOLERANCE +
@@ -224,6 +227,11 @@ export class MeshModel {
       return params.reduce((sum, plane) => sum + Math.max(plane.length, 1), 0);
     }
     let count = 0;
+    // 保存側に余分な面があれば、その面の角は全部違うものとして数える
+    for (let i = params.length; i < saved.length; i++) {
+      const extra = saved[i];
+      count += Array.isArray(extra) ? Math.max(extra.length, 1) : 1;
+    }
     params.forEach((plane, i) => {
       const savedPlane = saved[i];
       if (!Array.isArray(savedPlane) || savedPlane.length !== plane.length) {

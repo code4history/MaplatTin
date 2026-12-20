@@ -139,6 +139,24 @@ describe("restoreMesh: 保存した compiled から、局所更新の網を戻�
     expect(rejected.incrementalMesh).toBeUndefined();
   }, TIMEOUT);
 
+  it("扇形の角度に数値でない値や余分な面があれば拒む", () => {
+    const source = build(mapOptions("fushimijo_maplat", "strict"));
+    const compiled = source.getCompiled();
+    const params = (c: CompiledWithSupplement) => (c as { vertices_params: unknown[][] }).vertices_params;
+    const cases: Array<(c: CompiledWithSupplement) => void> = [
+      (c) => { params(c)[0][0] = String(params(c)[0][0]); },
+      (c) => { params(c)[0][0] = null; },
+      (c) => { params(c)[0][0] = Number.NaN; },
+      (c) => { params(c)[0][0] = Number.POSITIVE_INFINITY; },
+      (c) => { params(c).push([...params(c)[0]]); },
+    ];
+    for (const change of cases) {
+      const bad = clone(compiled);
+      change(bad);
+      expect(new Tin({ incremental: true }).restoreMesh(bad).ok).toBe(false);
+    }
+  }, TIMEOUT);
+
   it("外で書き換えられた compiled は戻さない（理由を返し、網を持たない）", () => {
     const source = build(mapOptions("naramachi_yasui_bunko_core", "strict"));
     const compiled = source.getCompiled();

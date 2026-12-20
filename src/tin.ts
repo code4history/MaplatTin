@@ -881,9 +881,8 @@ export class Tin extends Transform {
     // 網の補助頂点・重心と、compiled の扇形の角度が、同じ帯から来ていること。
     // 角度は `Math.atan2`（ECMA-262 で実装近似の関数）で作るので、その桁の差で断らないよう
     // 許容幅つきで照らす（MeshModel#verticesParamsMismatch の注記）
-    const params = model.verticesParams();
     const savedParams = (compiled as { vertices_params?: number[][] }).vertices_params;
-    if (params && model.verticesParamsMismatch(savedParams) > 0) return fail("verticesParams");
+    if (model.verticesParamsMismatch(savedParams) > 0) return fail("verticesParams");
     // world file 外周の補助頂点の地理面の位置は、world file の値そのもの
     if (model.worldFileMismatches() > 0) return fail("inconsistent");
     this.mesh = model;
