@@ -147,8 +147,8 @@ independently in the map and geographic planes. Its type is `BoundaryDiagnostics
 | Field | Meaning |
 |---|---|
 | `margin` | Fraction of the GCP bounding box width or height added on each side. |
-| `boundaryTriangleFlips` | Sum, over the triangulation built in the map plane and the one built independently in the geographic plane, of the triangles containing an auxiliary vertex that reverse orientation between the planes or have zero area. In `strict` mode the geographic triangulation actually used is copied from the map plane, so this search-time count can differ from the flips of the final mesh. |
-| `remainingForbiddenTriangles` | Number of triangles that still consist entirely of vertices from one group after flipping edges. A group contains all auxiliary vertices or the endpoints and intermediate vertices of one constrained edge. |
+| `boundaryTriangleFlips` | Sum, over the triangulation built in the map plane and the one built independently in the geographic plane, of the triangles containing an auxiliary vertex that reverse orientation between the planes or have zero area. In `strict` mode the geographic triangulation actually used is copied from the map plane, so this search-time count can differ from the flips of the final mesh. When a local attempt of `incrementalRebuild` (on by default) is adopted (`tin.rebuildDiagnostics.adoptedLocal`), it is instead the number of such triangles in the adopted mesh itself. |
+| `remainingForbiddenTriangles` | Number of triangles that still consist entirely of vertices from one group after flipping edges. A group contains all auxiliary vertices or the endpoints and intermediate vertices of one constrained edge. When a local attempt of `incrementalRebuild` is adopted, it is counted on the adopted mesh. |
 | `requestedOuterTransform` | `"worldFile"` when a world file boundary was requested. |
 | `outerTransform` | The method selected for a world file request, `"worldFile"` or `"extrapolate"`. |
 | `fallbackReason` | `"boundaryFlips"` when no world file candidate passed and Tin rebuilt with extrapolation. |

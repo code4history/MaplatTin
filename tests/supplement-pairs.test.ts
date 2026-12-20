@@ -111,30 +111,31 @@ describe("決定性と作り直し", () => {
   }, REAL_DATA_TIMEOUT_MS);
 });
 
-// 受け入れ条件 8: 人間が同じ位置に対応点を打つと、補完点は 0 になる
-describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"])(
-  "人間が補完点と同じ位置に対応点を打つ: %s",
-  (name) => {
-    it(
-      "補完点が 0 で、strict のまま、食い込みが 0.01% 以下",
-      () => {
-        // 受け入れ条件 8（人間が同じ位置に打てば補完点は 0）は、今の手順（組み直しの繰り返し）の
-        // 判定で確かめる。組み直しの局所化では、凸包の辺の落ち方が違うため、ここでは切って比べる
-        const auto = cachedFixture(name, Tin.MODE_AUTO, { incrementalRebuild: false });
-        const follow = auto.yaxisMode === Tin.YAXIS_FOLLOW;
-        const options = fixtureOptions(name, Tin.MODE_AUTO);
-        const human = auto.supplementPairs.map(({ forw, bakw }) => [forw, follow ? [bakw[0], -bakw[1]] : bakw]);
-        expect(human.length).toBeGreaterThan(0);
-        const tin = new Tin({ ...options, points: [...options.points!, ...human] as Options["points"], incrementalRebuild: false });
-        tin.updateTin();
-        expect(tin.supplementPairs).toHaveLength(0);
-        expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
-        expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(1e-4);
-      },
-      REAL_DATA_TIMEOUT_MS
-    );
-  }
-);
+// 受け入れ条件 8: 人間が同じ位置に対応点を打つと、補完点は 0 になる。
+// 既定（組み直しの局所化が入っている）・明示して入れた場合・切った場合（今の手順）のどれでも成り立つこと。
+// 補完点を取る側と、打ち直して組む側は、同じ指定にする
+describe.each([
+  ["既定", {}],
+  ["incrementalRebuild: true", { incrementalRebuild: true }],
+  ["incrementalRebuild: false", { incrementalRebuild: false }]
+] as [string, Partial<Options>][])("人間が補完点と同じ位置に対応点を打つ（%s）", (_label, extra) => {
+  it.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"])(
+    "%s: 補完点が 0 で、strict のまま、食い込みが 0.01% 以下",
+    (name) => {
+      const auto = cachedFixture(name, Tin.MODE_AUTO, extra);
+      const follow = auto.yaxisMode === Tin.YAXIS_FOLLOW;
+      const options = fixtureOptions(name, Tin.MODE_AUTO);
+      const human = auto.supplementPairs.map(({ forw, bakw }) => [forw, follow ? [bakw[0], -bakw[1]] : bakw]);
+      expect(human.length).toBeGreaterThan(0);
+      const tin = new Tin({ ...options, points: [...options.points!, ...human] as Options["points"], ...extra });
+      tin.updateTin();
+      expect(tin.supplementPairs).toHaveLength(0);
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(1e-4);
+    },
+    REAL_DATA_TIMEOUT_MS
+  );
+});
 
 // 受け入れ条件 4・12: 足さない場合・切り替えで #91 の時点と変わらない
 describe("supplementPairs: false と、外れた辺が無い場合", () => {

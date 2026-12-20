@@ -180,8 +180,8 @@ V3 の余白を小さい順に試し、実際に使う三角網で、補助頂�
 | 項目 | 意味 |
 |---|---|
 | `margin` | GCP の外接矩形の幅・高さに対し、各辺に加えた余白の割合。 |
-| `boundaryTriangleFlips` | 地図面で作った三角網と、地理面で独立に作った三角網のそれぞれで、補助頂点を含む三角形のうち面の間で向きが反転するか面積が 0 になるものを数えた合計。`strict` では実際に使う地理面の三角網を地図面から写して作るので、探索の時点のこの値と、出来上がった三角網の反転の数は一致しないことがある。 |
-| `remainingForbiddenTriangles` | 辺反転の後も同じ群の点だけでできている三角形の数。群は補助頂点の全体、または 1 本の必須エッジの端点と中継点。 |
+| `boundaryTriangleFlips` | 地図面で作った三角網と、地理面で独立に作った三角網のそれぞれで、補助頂点を含む三角形のうち面の間で向きが反転するか面積が 0 になるものを数えた合計。`strict` では実際に使う地理面の三角網を地図面から写して作るので、探索の時点のこの値と、出来上がった三角網の反転の数は一致しないことがある。`incrementalRebuild`（既定で入っている）の局所の試行を採ったとき（`tin.rebuildDiagnostics.adoptedLocal`）は、採用した三角網そのものの中で数えた値になる。 |
+| `remainingForbiddenTriangles` | 辺反転の後も同じ群の点だけでできている三角形の数。群は補助頂点の全体、または 1 本の必須エッジの端点と中継点。`incrementalRebuild` の局所の試行を採ったときは、採用した三角網で数えた値。 |
 | `requestedOuterTransform` | world file 外周を指定したときの `"worldFile"`。 |
 | `outerTransform` | world file 外周を指定したときに実際に採用した `"worldFile"` または `"extrapolate"`。 |
 | `fallbackReason` | world file 外周が成立せず扇形で作り直したときの `"boundaryFlips"`。 |

@@ -370,6 +370,38 @@ describe("world file 外周（B）でも strict にする", () => {
     });
   });
 
+  // この試験のほかの組み立ては incrementalRebuild: false（今の手順）。既定（組み直しの局所化が入っている）でも、
+  // world file 外周のまま strict になることを固定する（手当てに入る前に strict になるので、輪は今の手順より減らない）
+  it.each([Tin.MODE_STRICT, Tin.MODE_AUTO] as const)(
+    "既定（incrementalRebuild を渡さない）の広島 strictMode=%s も、B のまま strict になる",
+    (mode) => {
+      const worldFile = fitWorldFile(load("kaisei_hiroshima_jissoku_sub1").gcps as PointSet[]);
+      const tin = build("kaisei_hiroshima_jissoku_sub1", mode, {
+        outerTransform: "worldFile", worldFile, incrementalRebuild: undefined
+      });
+      expect(tin.incrementalRebuild).toBe(true);
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.kinks).toBeUndefined();
+      expect(orientationFlips(tin)).toBe(0);
+      expect(tin.rebuildDiagnostics).toMatchObject({ fellBack: false });
+      expect(tin.boundaryDiagnostics).toMatchObject({ outerTransform: "worldFile" });
+      const compiled = tin.getCompiled();
+      expect(compiled).toHaveProperty("outerTransform", "worldFile");
+      expect(compiled.vertices_points.length).toBeGreaterThanOrEqual(
+        RESCUED[`kaisei_hiroshima_jissoku_sub1|${mode}`].worldFile.ring
+      );
+      const reader = new Transform();
+      reader.setCompiled(JSON.parse(JSON.stringify(compiled)));
+      for (const [forw, bakw] of tin.points) {
+        const toGeo = reader.transform(forw, false, true) as number[];
+        expect(Math.hypot(toGeo[0] - bakw[0], toGeo[1] - bakw[1])).toBeLessThanOrEqual(1e-6);
+        const toPaper = reader.transform(bakw, true, true) as number[];
+        expect(Math.hypot(toPaper[0] - forw[0], toPaper[1] - forw[1])).toBeLessThanOrEqual(1e-6);
+      }
+    },
+    REAL_DATA_TIMEOUT_MS
+  );
+
   it(
     "B から C（扇形）へ落ちる奈良町も、手当てで strict になる",
     () => {

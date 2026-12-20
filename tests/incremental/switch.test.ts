@@ -39,9 +39,12 @@ function fitWorldFile(points: PointSet[]): WorldFile {
   return { xScale, xSkew, xOrigin, ySkew, yScale, yOrigin };
 }
 
-/** スイッチを入れて組み、取り込みと書き出しを確かめる（基準（#102）と比べるため `incrementalRebuild` は切る）。 */
-function expectRoundTrip(options: Options): Tin {
-  const tin = new Tin({ ...options, incremental: true, incrementalRebuild: false });
+/**
+ * スイッチを入れて組み、取り込みと書き出しを確かめる。基準（#102）と比べるときは `incrementalRebuild` を切る
+ * （`extra` の既定）。`extra` を `{}` にすると、既定（組み直しの局所化が入っている）で組む。
+ */
+function expectRoundTrip(options: Options, extra: Partial<Options> = { incrementalRebuild: false }): Tin {
+  const tin = new Tin({ ...options, incremental: true, ...extra });
   tin.updateTin();
   const compiled = tin.getCompiled();
   const model = tin.incrementalMesh;
@@ -152,6 +155,24 @@ describe("局所更新のスイッチ: 入れても updateTin() は変わらず�
       );
     }
   }, TIMEOUT);
+
+  // 局所更新の利用者（編集ツール）は、既定（組み直しの局所化が入っている）の updateTin() の結果を取り込む。
+  // 帯の差し替えで採った三角網も、取り込み → 書き出しで compiled が一致し、局所の判定が同じ結論になること
+  describe("既定（incrementalRebuild が入っている）で採った三角網も、取り込み → 書き出しで compiled が一致", () => {
+    for (const name of MAP_NAMES) {
+      it(`${name} (strict)`, () => {
+        const tin = expectRoundTrip(mapOptions(name, "strict"), {});
+        expect(tin.rebuildDiagnostics).toMatchObject({ fellBack: false });
+      }, TIMEOUT);
+    }
+
+    it("world file 外周の網（奈良町。今の手順では strict_error、既定では strict）", () => {
+      const options = mapOptions("naramachi_yasui_bunko", "strict");
+      const tin = expectRoundTrip({ ...options, outerTransform: "worldFile", worldFile: fitWorldFile(options.points!) }, {});
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.rebuildDiagnostics).toMatchObject({ adoptedLocal: true, fellBack: false });
+    }, TIMEOUT * 2);
+  });
 
   it("V2 のアルゴリズムの網は取り込まない", () => {
     const tin = new Tin({ ...mapOptions("fushimijo_maplat", "strict"), useV2Algorithm: true, incremental: true });
