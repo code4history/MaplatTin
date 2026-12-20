@@ -7,8 +7,10 @@ import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 
 // MaplatTin#100 の第 1 段 a。局所更新は、スイッチ（Options#incremental）で切れる。
 //
-// 1. 切った状態（既定）の updateTin() の出力は、#102（80ab9b4）と 1 ビットも違わない。
+// 1. 切った状態の updateTin() の出力は、#102（80ab9b4）と 1 ビットも違わない。
 //    基準は、#102 の src で作った compiled の digest（switch-off-baseline.json。作り方は gen-baseline.mjs）。
+//    基準が今の手順の出力なので、組み直しの局所化（incrementalRebuild。既定は入っている）も
+//    比較のために false で切って比べる。
 // 2. 入れた状態でも、updateTin() の出力は変わらない（第 1 段 a の部品は、三角網を取り込むだけ）。
 // 3. 取り込んだ網を書き出した compiled は、getCompiled() と 1 ビットも違わない（JSON の文字列が一致）。
 
@@ -37,9 +39,9 @@ function fitWorldFile(points: PointSet[]): WorldFile {
   return { xScale, xSkew, xOrigin, ySkew, yScale, yOrigin };
 }
 
-/** スイッチを入れて組み、取り込みと書き出しを確かめる。 */
+/** スイッチを入れて組み、取り込みと書き出しを確かめる（基準（#102）と比べるため `incrementalRebuild` は切る）。 */
 function expectRoundTrip(options: Options): Tin {
-  const tin = new Tin({ ...options, incremental: true });
+  const tin = new Tin({ ...options, incremental: true, incrementalRebuild: false });
   tin.updateTin();
   const compiled = tin.getCompiled();
   const model = tin.incrementalMesh;
@@ -71,7 +73,7 @@ describe("局所更新のスイッチ: 切った状態の updateTin() は #102 �
   for (const name of MAP_NAMES) {
     for (const mode of MODES) {
       it(`${name} (${mode})`, () => {
-        const tin = new Tin(mapOptions(name, mode));
+        const tin = new Tin({ ...mapOptions(name, mode), incrementalRebuild: false });
         expect(tin.incremental).toBe(false);
         tin.updateTin();
         const compiled = tin.getCompiled();

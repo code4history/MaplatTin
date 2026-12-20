@@ -12,6 +12,10 @@ import { intrusionFraction } from "./hull-intrusion.ts";
 // 内側の三角形と重なって、辺の反転で直せない。strict を壊す補助頂点だけを外して組み直す（第 1 段）と、
 // 2 層とも strict になる。それでもだめなら四隅だけにする（第 2 段）。
 //
+// この手当ては「組み直しの繰り返し」（incrementalRebuild が置き換える側）の試験なので、
+// incrementalRebuild: false を明示して、置き換えられていない手順を固定する（既定では入っていて、
+// これらの入力は手当てに入る前に strict になることがある）。
+//
 // 地図は MaplatCore（public/maps）の地図の GCP・必須エッジ（画像は含まない）。地図の権利は
 // 画像が PD、GCP のデータが CC BY-SA（作成者は大塚恒平。Code for History）で、tests/maps の他の地図と同じ扱い。
 
@@ -49,6 +53,7 @@ function options(name: string, strictMode: Options["strictMode"], extra: Partial
     ...(layer.bounds
       ? { bounds: layer.bounds, importance: layer.importance, priority: layer.priority }
       : { wh: [layer.width!, layer.height!] as [number, number] }),
+    incrementalRebuild: false,
     ...extra
   };
 }
@@ -168,7 +173,7 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
 
   it("36 区分で strict になる地図は、手当てをしない（出力が変わらない）", () => {
     for (const mode of [Tin.MODE_STRICT, Tin.MODE_AUTO] as const) {
-      const tin = new Tin(fixtureOptions("1932_nobeoka", mode));
+      const tin = new Tin({ ...fixtureOptions("1932_nobeoka", mode), incrementalRebuild: false });
       tin.updateTin();
       expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
       expect(tin.boundaryDiagnostics!.ringRescue).toBeUndefined();
@@ -236,7 +241,7 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
     v2.updateTin();
     expect(v2.strict_status).toBe(Tin.STATUS_STRICT);
     for (const mode of [Tin.MODE_STRICT, Tin.MODE_AUTO] as const) {
-      const tin = new Tin({ wh: [1000, 800], points, strictMode: mode });
+      const tin = new Tin({ wh: [1000, 800], points, strictMode: mode, incrementalRebuild: false });
       tin.updateTin();
       expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
       expect(tin.boundaryDiagnostics!.ringRescue).toBe("corners");

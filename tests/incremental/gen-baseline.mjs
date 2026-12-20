@@ -1,13 +1,15 @@
 // 局所更新を切った状態の updateTin() の出力（compiled の digest）の基準を作る。
 // 基準は #102（80ab9b4）の src で作ったもの。作り直すときは、その commit の src で走らせること。
 //   node tests/incremental/gen-baseline.mjs > tests/incremental/switch-off-baseline.json
+// 組み直しの局所化（incrementalRebuild。既定で入っている）も、今の src で走らせたときに
+// 今の手順の出力になるよう false で切る（#102 の src ではこの指定は効かない）。
 import { Tin } from "../../src/index.ts";
 import { MAP_NAMES, MODES, digest, mapOptions } from "./fixtures.ts";
 
 const out = {};
 for (const name of MAP_NAMES) {
   for (const mode of MODES) {
-    const tin = new Tin(mapOptions(name, mode));
+    const tin = new Tin({ ...mapOptions(name, mode), incrementalRebuild: false });
     try {
       tin.updateTin();
       const compiled = tin.getCompiled();

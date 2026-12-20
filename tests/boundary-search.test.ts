@@ -190,12 +190,14 @@ it("どの余白も合格しないときは、輪が閉じる候補を反転の�
 
 it("strict でも診断は探索の時点の両面の値を返す（実際の三角網の反転とは一致しないことがある）", () => {
   // 補助頂点を含む三角形の反転が、探索の時点（地図面と地理面の三角網を独立に作る）では 1 件あるが、
-  // strict で地理面の三角網を地図面から写すと無くなる合成の配置
+  // strict で地理面の三角網を地図面から写すと無くなる合成の配置。
+  // 組み直しの局所化（incrementalRebuild。既定で入っている）では局所の試行の診断が採られるので、
+  // 探索（全部を組む試行）の時点の値を固定するには false で切る
   const points: Options["points"] = [
     [[0, 0], [4, 1]], [[100, 0], [83, -9]], [[100, 100], [113, -92]], [[0, 100], [-14, -97]],
     [[61, 35], [41, -46]], [[93, 24], [90, -8]], [[13, 93], [15, -100]]
   ];
-  const tin = new Tin({ wh: [100, 100], strictMode: Tin.MODE_STRICT, points });
+  const tin = new Tin({ wh: [100, 100], strictMode: Tin.MODE_STRICT, points, incrementalRebuild: false });
   tin.updateTin();
   expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
   expect(tin.boundaryDiagnostics).toEqual({

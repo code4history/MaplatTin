@@ -32,7 +32,8 @@ for (const name of main ? MAP_NAMES : []) {
       tin.updateTin();
       return { tin, ms: performance.now() - start };
     };
-    const off = run({}), on = run({ incrementalRebuild: true });
+    // 「今」は今の手順（組み直しの繰り返し）。incrementalRebuild は既定で入っているので false で切る
+    const off = run({ incrementalRebuild: false }), on = run({ incrementalRebuild: true });
     const show = ({ tin, ms }) => `${ms.toFixed(0)} ms ${tin.strict_status} 外周 ${tin.getCompiled().outerTransform} 食い込み 紙 ${pct(intrusionFraction(tin, 0))} 地理 ${pct(intrusionFraction(tin, 1))} 補完点 ${tin.supplementPairs.length} 輪 ${tin.getCompiled().vertices_points.length}`;
     const d = on.tin.rebuildDiagnostics;
     console.log(`${name} ${mode}:\n   今 ${show(off)} 試行 ${off.tin.attemptTotal}\n   局所 ${show(on)} 試行 全部 ${d.fullAttempts}・局所 ${d.localAttempts}（不成立 ${d.localFailures}）採用は局所 ${d.adoptedLocal} 戻した ${d.fellBack}`);
