@@ -1,4 +1,5 @@
 import type { Position } from "geojson";
+import { approveAdditionalPairs } from "./edge-node-bounds.ts";
 import { edgeBendsProblem } from "./input-limits.ts";
 
 type EdgeSegmentItem = [Position, number, number, number];
@@ -7,6 +8,10 @@ export type EdgeNodeItem = [Position, Position, number];
 
 /**
  * 両面の折れ点を「同じ位置」とみなす累積長比の許容幅のうち、座標によらない固定の分。
+ *
+ * ここから {@link ULP_TOLERANCE_FACTOR}・{@link MAX_RATIO_MATCH_TOLERANCE} までで決まる許容幅は、
+ * 既存の互換規則として凍結している（Issue #106 の実測で決めた式）。新方式の追加照合が
+ * 使う誤差上界の証明には、この値を使わない。
  *
  * 比は 0 以上 1 以下なので絶対許容幅で足りる。`Math.sqrt` と加算・除算の丸めだけで
  * 生じる比のずれは理論上 (2n+12)×Number.EPSILON（n は片側のセグメント数、実測では
@@ -41,6 +46,7 @@ export const ULP_TOLERANCE_FACTOR = 4;
  *
  * 量子化の項は ULP ÷ 折れ線の全長なので、片方の面の折れ線が極端に短いと（座標が大きいまま全長が
  * 数 μm など）いくらでも大きくなり、もう片方の面の、はっきり別の折れ点まで 1 つにまとめてしまう。
+ * 新方式の追加幅も同じ 1e-9 を上限にする（直るのは、折れ点が密で比の差がこの上限に収まる範囲）。
  * Issue #106 の最悪の比のずれは約 65536 EPS ≈ 1.5e-11、k=4 でも 6e-11 なので、その 16 倍の余裕を
  * 見て 1e-9 を上限にする。全長 1000 px の折れ線なら 1e-6 px より離れた折れ点はまとめない。
  * 上限に当たったときは、例外にせず上限の値を使う。
@@ -110,6 +116,7 @@ function matchBends(
   illst: EdgeSegmentItem[],
   merc: EdgeSegmentItem[],
   tolerance: number,
+  diagonal?: boolean[],
 ): { illstToMerc: Int32Array; mercToIllst: Int32Array } {
   const illstToMerc = new Int32Array(illst.length).fill(-1);
   const mercToIllst = new Int32Array(merc.length).fill(-1);
@@ -119,8 +126,10 @@ function matchBends(
   const cols = merc.length - 2;
   if (rows < 1 || cols < 1) return { illstToMerc, mercToIllst };
 
+  // 旧幅の内にない対角組も、追加照合を通ったときだけ候補に入れる
   const near = (i: number, j: number): boolean =>
-    Math.abs((merc[j + 1][3]) - (illst[i + 1][3])) <= tolerance;
+    Math.abs((merc[j + 1][3]) - (illst[i + 1][3])) <= tolerance ||
+    (diagonal !== undefined && i === j && diagonal[i] === true);
 
   // 対応づけられる組が 1 つも無いときと、組のある範囲の外は動的計画法に入れない
   let iLo = rows;
@@ -211,27 +220,69 @@ function matchBends(
  * 一致する相手が無ければ、相手面の該当する区間を線形補間する。丸めで比がわずかにずれただけの
  * 対応する折れ点を 2 つに分けて作らせないため、範囲チェックより前に許容幅内の相手を探す。
  *
+ * 既定（第 3 引数を省いた呼び出し）では、旧幅を超える対角組のうち、追加照合（区間で
+ * 囲った誤差・相似・分離の検査）を通ったものも対応づけの候補に入れる（Issue #109）。追加幅は各点の
+ * 前後の区間から別々に求め、上限 1e-9 で頭打ちにする。
+ *
+ * **第 3 引数を 1 つでも明示した呼び出し（4 を含む）は、新方式の追加照合を行わず、旧方式の比較だけを
+ * 使う。** 試験・計測で旧方式の挙動を固定するため。係数自体の意味は従来どおり。
+ *
  * 突き合わせで余った折れ点が、相手面の折れ点と許容幅内で一致するとき（同じ面の 2 つの折れ点が
  * 同じ相手の許容幅に入る退化した入力）は、許容幅の中の余りなので同じ位置とみなし、中継点を作らない。
  * 作ると、ほぼ同じ位置の中継点が 2 つでき、三角網から外れて構築に失敗するため。許容幅には上限
  * （{@link MAX_RATIO_MATCH_TOLERANCE}）があるので、はっきり別の折れ点をこの経路で消すことはない。
+ * 余りの判定は常に旧幅だけで行い、追加照合の幅は使わない。
  *
  * `Tin#generatePointsSet`（全部組み直し）と、局所更新（必須エッジの端点・折れ点の編集）が、同じ関数を使う。
  *
  * @param illstNodes 紙の面の折れ線（始点・折れ点・終点）
  * @param mercNodes 地理面の折れ線（始点・折れ点・終点）
- * @param factor 許容幅の量子化の項の係数（既定は {@link ULP_TOLERANCE_FACTOR}。試験・実測用）
+ * @param factor 許容幅の量子化の項の係数。**明示すると旧方式の比較だけを使う**（既定は追加照合つき）
  * @throws {Error} 片方の面の折れ点が上限（input-limits.ts の `MAX_EDGE_BENDS`）を超える場合
  */
 export function interpolateEdgeNodes(
   illstNodes: Position[],
   mercNodes: Position[],
+  factor?: number,
+): EdgeNodeItem[] {
+  return interpolateEdgeNodesWith(
+    illstNodes,
+    mercNodes,
+    factor === undefined ? "perPoint" : "legacy",
+    factor,
+  );
+}
+
+/**
+ * 中継点の突き合わせの方式。
+ * - `legacy`: 許容幅 1 つで判定する旧方式（保存データの復元で、旧方式でしか一致しない網に使う）
+ * - `perPoint`: 旧幅に、追加照合を通った対角組を合併する新方式（既定）
+ */
+export type EdgeNodeMatchMode = "legacy" | "perPoint";
+
+/**
+ * 方式を明示して中継点を作る（{@link interpolateEdgeNodes} の内部。復元の照合が両方式を試す）。
+ * @param mode 突き合わせの方式
+ * @param factor 許容幅の量子化の項の係数（既定 {@link ULP_TOLERANCE_FACTOR}）
+ */
+export function interpolateEdgeNodesWith(
+  illstNodes: Position[],
+  mercNodes: Position[],
+  mode: EdgeNodeMatchMode,
   factor: number = ULP_TOLERANCE_FACTOR,
 ): EdgeNodeItem[] {
   // 突き合わせの表を作る前に、折れ点の数を確かめる（MaplatTin#113）
   const problem = edgeBendsProblem(illstNodes.length - 2, mercNodes.length - 2);
   if (problem) throw new Error(`interpolateEdgeNodes: ${problem}`);
   const tolerance = edgeNodeMatchTolerance(illstNodes, mercNodes, factor);
+  // 追加照合を通った対角組。認めるときは全対角が候補（全対角が使えるときの単調全単射は対角しかない）
+  let diagonal: boolean[] | undefined;
+  if (mode === "perPoint") {
+    const approval = approveAdditionalPairs(illstNodes, mercNodes, tolerance);
+    if (approval.ok) {
+      diagonal = illstNodes.map(() => true);
+    }
+  }
 
   // Calculate edge segments
   const segments = [illstNodes, mercNodes].map((nodes: Position[]): EdgeSegmentItem[] => {
@@ -255,7 +306,7 @@ export function interpolateEdgeNodes(
     });
   });
 
-  const { illstToMerc, mercToIllst } = matchBends(segments[0], segments[1], tolerance);
+  const { illstToMerc, mercToIllst } = matchBends(segments[0], segments[1], tolerance, diagonal);
   const matchedTo = [illstToMerc, mercToIllst];
 
   // 突き合わせで余った折れ点が、相手面のいずれかの折れ点と許容幅内で一致するか。許容幅は上限つきなので、
