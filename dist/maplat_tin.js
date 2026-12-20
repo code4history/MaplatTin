@@ -4334,12 +4334,12 @@ function fo(r) {
 function lo(r, t, e = js) {
   const n = (o) => {
     let i = 0;
-    for (let c = 1; c < o.length; c++)
+    for (let f = 1; f < o.length; f++)
       i += Math.sqrt(
-        Math.pow(o[c][0] - o[c - 1][0], 2) + Math.pow(o[c][1] - o[c - 1][1], 2)
+        Math.pow(o[f][0] - o[f - 1][0], 2) + Math.pow(o[f][1] - o[f - 1][1], 2)
       );
-    const a = co(fo(o)) / i;
-    return Number.isFinite(a) ? a : 0;
+    const c = (o.length - 1) / 2 * co(fo(o)) / i;
+    return Number.isFinite(c) ? c : 0;
   }, s = oo + e * (n(r) + n(t));
   return Math.min(s, ao);
 }
