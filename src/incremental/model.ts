@@ -78,6 +78,37 @@ type VertexIndex = number | string;
 const sign2 = (p: Position, q: Position, r: Position): number =>
   Math.sign(orient2d(p[0], p[1], q[0], q[1], r[0], r[1]));
 
+/**
+ * 補助頂点の扇形の角度を「同じ角度」とみなす許容幅のうち、絶対の分。
+ *
+ * `Math.atan2` の結果は −π 以上 π 以下で、その 1 ULP は最大 ulp(π) = 2^-51 ≈ 4.4e-16。
+ * `Math.atan2` は ECMA-262 で implementation-approximated（実装に任される近似）の関数と
+ * 定められており、JavaScript エンジンやその版によって最下位の桁が変わりうる。実際、別の版の
+ * エンジンで書いた compiled（`vertices_params`）は、ビット一致の照合では角度の不一致として
+ * 断られ、特例の保存をした網を戻せなかった。最下位の桁の差（1〜数 ULP）を吸収するため、
+ * ulp(π) の 1024 倍（約 1000 ULP の余裕）を絶対の許容幅にする。
+ *
+ * 本物の食い違いはこの幅より十分に大きい。外で書き換えた角度の 1e-9 の差は拒む（試験で固定）。
+ * 補助頂点や重心の座標が動いたときの角度の変化は、それよりさらに大きい。ビット一致の照合に
+ * 比べて緩むのは、この幅（絶対・相対とも 1e-12 弧度の桁）より小さい差だけ。
+ */
+export const ANGLE_MATCH_ABS_TOLERANCE = 1024 * 2 ** -51;
+
+/**
+ * 補助頂点の扇形の角度の許容幅のうち、相対の分（`ANGLE_MATCH_ABS_TOLERANCE` と合わせる）。
+ * 角度の絶対値は π 以下なので、絶対の分とあわせても最大 約 1.2e-12 弧度。
+ */
+export const ANGLE_MATCH_REL_TOLERANCE = 1024 * Number.EPSILON;
+
+/** 2 つの角度が許容幅内で一致するか（{@link ANGLE_MATCH_ABS_TOLERANCE}・{@link ANGLE_MATCH_REL_TOLERANCE}）。 */
+function nearAngle(a: number, b: number): boolean {
+  return (
+    Math.abs(a - b) <=
+    ANGLE_MATCH_ABS_TOLERANCE +
+      ANGLE_MATCH_REL_TOLERANCE * Math.max(Math.abs(a), Math.abs(b))
+  );
+}
+
 /** 局所更新の網と、compiled を書き出すのに要る表。 */
 export class MeshModel {
   /** 対応点の頂点の id（compiled の `points` の並び） */
@@ -128,6 +159,8 @@ export class MeshModel {
   /**
    * world file 外周の網で、地理面の位置が world file の値（`worldFileProjection()(forw)`）と違う補助頂点の数。
    * world file 外周でなければ 0。全部組み直した compiled では、差は 0（同じ式で計算した値を、そのまま持つ）。
+   * 照合はビット一致のままでよい: world file の変換は四則だけで、`Math.atan2` のような実装近似の
+   * 関数を経ないので、エンジンや版が違っても同じ値になる。
    */
   worldFileMismatches(): number {
     const project = this.worldFileProjection();
@@ -175,6 +208,33 @@ export class MeshModel {
         );
       })
     );
+  }
+
+  /**
+   * 保存した扇形の角度（compiled の `vertices_params`）が、今の網から作り直した角度と同じかを
+   * 許容幅つきで照合し、違う角の数を返す（0 なら同じ）。
+   *
+   * 形（面の数・面ごとの角の数）が違う、数値でない角があるときは、全部違うものとして数える。
+   * world file 外周（角度を持たない）では常に 0。
+   */
+  verticesParamsMismatch(saved: number[][] | undefined): number {
+    const params = this.verticesParams();
+    if (!params) return 0;
+    if (!Array.isArray(saved)) {
+      return params.reduce((sum, plane) => sum + Math.max(plane.length, 1), 0);
+    }
+    let count = 0;
+    params.forEach((plane, i) => {
+      const savedPlane = saved[i];
+      if (!Array.isArray(savedPlane) || savedPlane.length !== plane.length) {
+        count += Math.max(plane.length, 1);
+        return;
+      }
+      plane.forEach((angle, j) => {
+        if (!nearAngle(angle, savedPlane[j])) count++;
+      });
+    });
+    return count;
   }
 
   /** 対応点と必須エッジ（`setPoints`・`setEdges` に入れる形。座標は内部の座標系）と、その id の並び。 */

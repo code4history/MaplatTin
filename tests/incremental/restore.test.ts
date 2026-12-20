@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Position } from "geojson";
 import { Transform, type PointSet, type WorldFile } from "@maplat/transform";
 import { Tin, type CompiledWithSupplement, type Options, type TinEdit } from "../../src/index.ts";
+import { ulp } from "../../src/edge-nodes.ts";
 import { fitWorldFile, mapOptions } from "./fixtures.ts";
 import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 
@@ -107,6 +108,35 @@ describe("restoreMesh: 保存した compiled から、局所更新の網を戻�
     const tin = new Tin({ incremental: true });
     expect(tin.restoreMesh(clone(compiled))).toEqual({ ok: true });
     expect(JSON.stringify(tin.getCompiled())).toBe(JSON.stringify(compiled));
+  }, TIMEOUT);
+
+  it("扇形の角度の最下位の桁だけの差では戻せるが、大きく違う角度は拒む（`Math.atan2` の実装差を吸収）", () => {
+    const source = build(mapOptions("fushimijo_maplat", "strict"));
+    const compiled = source.getCompiled();
+    // 保存した角度を、最下位の桁（1 ULP）だけ動かす（別の JavaScript エンジンの `Math.atan2` の
+    // 実装差で出る桁の差の見立て。作り直した角度との差が 1 ULP になる）
+    const oneUlp = (c: CompiledWithSupplement) => {
+      const params = (c as { vertices_params: number[][] }).vertices_params;
+      for (const plane of params) {
+        for (let i = 0; i < plane.length; i++) {
+          plane[i] = plane[i] < 0 ? plane[i] - ulp(plane[i]) : plane[i] + ulp(plane[i]);
+        }
+      }
+    };
+    const near = clone(compiled);
+    oneUlp(near);
+    expect((near as { vertices_params: number[][] }).vertices_params)
+      .not.toEqual((compiled as { vertices_params: number[][] }).vertices_params);
+    const tin = new Tin({ incremental: true, incrementalBand: true });
+    expect(tin.restoreMesh(near)).toEqual({ ok: true });
+    expect(tin.incrementalMesh).toBeDefined();
+    expect(tin.strict_status).toBe("strict");
+    // 動かした角度のうち 1 つでも大きく違えば拒む（1e-3 弧度 ≈ 0.057°）
+    const far = clone(compiled);
+    (far as { vertices_params: number[][] }).vertices_params[0][0] += 1e-3;
+    const rejected = new Tin({ incremental: true });
+    expect(rejected.restoreMesh(far)).toEqual({ ok: false, reason: "verticesParams" });
+    expect(rejected.incrementalMesh).toBeUndefined();
   }, TIMEOUT);
 
   it("外で書き換えられた compiled は戻さない（理由を返し、網を持たない）", () => {
