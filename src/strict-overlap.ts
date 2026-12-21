@@ -1,4 +1,5 @@
 import { polygon } from "@turf/turf";
+import { orient2d } from "robust-predicates";
 import type { PropertyTriKey, TinsBD, Tri } from "@maplat/transform";
 import type { Position } from "geojson";
 import { counterTri } from "@maplat/transform";
@@ -84,13 +85,80 @@ function extractVertices(tri: Tri) {
 const MAX_FLIP_ITERATIONS = 10;
 
 /**
- * 凸判定の面積比較の相対許容幅。
- * 面積は座標の 2 次の量なので、許容幅は広がり²（座標の絶対値の最大の
- * 2 乗、辺の長さの積と同じ尺度）にこの係数を掛けて決める。
- * 浮動小数点の相対精度（2^-52 ≒ 2.2e-16）の数百倍で、
- * 面積計算の実測ノイズより大きく、非凸の実際の面積差より十分小さい。
+ * 紙の面で「一直線に並ぶ」とみなす幅の係数（丸めの最小単位の何倍までを 0 とみなすか）。
+ *
+ * 向きの行列式（2×面積）は、各点の座標が丸めの最小単位（ε × 座標の大きさ M）だけ動いても、
+ * 16 × ε × M × L までしか動かない（L は 4 点の広がり）。一直線に並ぶように計算で置いた点（必須エッジの
+ * 中継点・辺の上に足した補完点）のずれも同じ程度なので、余裕を見て 64 倍までを 0 とみなす。
+ * 試験の地図では、重なりの解消が判定した四辺形のうち、一直線に並ぶものの行列式は ε × M × L の 1 倍未満、
+ * それ以外は 100 万倍以上で、間に値は無かった。
  */
-const AREA_REL_EPS = 1e-13;
+const COLLINEAR_ULPS = 64;
+
+/**
+ * 紙の面の 4 点の、「一直線に並ぶ」とみなす 2×面積の上限。
+ *
+ * 面積は座標の 2 次の量なので、固定の幅（1e-9 など）では、座標が大きい図（大きな画像・原点から遠い
+ * 範囲）で丸めの誤差に負ける。ここでは、座標の大きさ M（絶対値の最大）と 4 点の広がり L（最初の点
+ * からの距離の最大）の積に比例させる。座標を一律に平行移動しても、何倍にしても、幅が丸めの誤差と
+ * 同じ割合で変わるので、判定は変わらない。
+ */
+function collinearTolerance(points: readonly [number, number][]): number {
+  let magnitude = 0;
+  let spread = 0;
+  for (const [x, y] of points) {
+    magnitude = Math.max(magnitude, Math.abs(x), Math.abs(y));
+    spread = Math.max(spread, Math.hypot(x - points[0][0], y - points[0][1]));
+  }
+  return COLLINEAR_ULPS * Number.EPSILON * magnitude * spread;
+}
+
+/** 3 点の向きの行列式（2×面積・符号つき）。符号は厳密（robust-predicates）。 */
+function signedDoubleArea(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+): number {
+  return orient2d(a[0], a[1], b[0], b[1], c[0], c[1]);
+}
+
+/**
+ * 紙の面で、共有辺 `shared` を、向かいの 2 頂点を結ぶ対角線 `opposite` に入れ替えてよいか。
+ *
+ * 入れ替えた後の 2 つの三角形（`shared[i]`・`opposite[0]`・`opposite[1]`）が、どちらも面積を持ち、
+ * 新しい対角線の両側に分かれるときだけ true（＝ 4 点が、つぶれていない凸な四辺形を作る。または、
+ * 元の三角形の片方がつぶれていて、その頂点が共有辺の途中にある）。
+ *
+ * 次の入れ替えは false にする。どれも、紙の面に面積 0 か裏返しの三角形を作る。
+ * - 共有辺の端点が、新しい対角線の上にある（一直線に並ぶ。丸めの幅の内側を含む）
+ * - 共有辺の 2 端点が、新しい対角線の同じ側にある（凹な四辺形）
+ * - 元の 2 つの三角形が、共有辺の同じ側で重なっている
+ *
+ * 以前は、4 点の凸包の面積と 2 つの三角形の面積の和を、固定の幅 1e-9 で比べていた。座標が大きいと
+ * 丸めの誤差がこの幅を超え、凸な四辺形も拒んでいた（MaplatTin#96）。面積の差は「凸か」と「一直線か」を
+ * 区別できない（どちらも差が 0）ので、向きの符号で直接判定する。
+ */
+export function canFlipOnPaper(
+  shared: readonly [[number, number], [number, number]],
+  opposite: readonly [[number, number], [number, number]],
+): boolean {
+  const tolerance = collinearTolerance([shared[0], shared[1], opposite[0], opposite[1]]);
+  // 新しい対角線から見た、共有辺の 2 端点の側
+  const end0 = signedDoubleArea(opposite[0], opposite[1], shared[0]);
+  const end1 = signedDoubleArea(opposite[0], opposite[1], shared[1]);
+  const splits = (end0 > tolerance && end1 < -tolerance) || (end0 < -tolerance && end1 > tolerance);
+  if (!splits) return false;
+  // 共有辺から見た、向かいの 2 頂点の側（同じ側にはっきり並ぶなら、元の 2 つの三角形が重なっている）
+  const side0 = signedDoubleArea(shared[0], shared[1], opposite[0]);
+  const side1 = signedDoubleArea(shared[0], shared[1], opposite[1]);
+  const overlapping = (side0 > tolerance && side1 > tolerance) || (side0 < -tolerance && side1 < -tolerance);
+  return !overlapping;
+}
+
+/** 紙の面の三角形が、つぶれているか（3 点が一直線に並ぶ。丸めの幅の内側を含む）。 */
+function isCollapsedOnPaper(triangle: [number, number][]): boolean {
+  return Math.abs(signedDoubleArea(triangle[0], triangle[1], triangle[2])) <= collinearTolerance(triangle);
+}
 
 /**
  * bakw 縮退三角形のフリップ事前チェック:
@@ -200,12 +268,20 @@ function checkForwDegenerateFlip(
   return false;
 }
 
+/**
+ * 辺を共有する 2 つの三角形が地理の面（bakw）で重なるとき、紙の面（forw）で対角線を入れ替えてよい
+ * 四辺形なら、対角線を入れ替えて重なりを解消する。必須エッジは入れ替えない。
+ *
+ * @param legacyTolerances V2 用。紙の面の判定（対角線を入れ替えてよいか・三角形がつぶれているか）を、
+ *   従来の固定の幅（面積の差 1e-9・2×面積 1e-6）のままにする。V2 の出力を変えないため
+ * @returns 対角線を 1 本でも入れ替えたら true
+ */
 export function resolveOverlaps(
   tins: TinsBD,
   searchIndex: SearchIndex,
   edges: ConstraintEdges,
   pointIndices?: PointIndices,
-  legacyConvexity?: boolean,
+  legacyTolerances?: boolean,
 ): boolean {
   const constraintEdgeKeys = buildConstraintEdgeKeys(edges, pointIndices);
   const processedKeys = new Set<string>();
@@ -279,8 +355,10 @@ export function resolveOverlaps(
       const bakwDegen1 = isDegenerate(triangle1Bakw); // T1 が縮退（bakw）
 
       // forw 側の縮退検出（forw kink の原因）
-      const forwDegen0 = isDegenerate(triangle0Forw); // T0 が縮退（forw）
-      const forwDegen1 = isDegenerate(triangle1Forw); // T1 が縮退（forw）
+      // V3 は、座標の大きさに比例する幅で測る（固定の幅 1e-6 は、座標を何倍かすると判定が変わる）
+      const collapsed = legacyTolerances ? isDegenerate : isCollapsedOnPaper;
+      const forwDegen0 = collapsed(triangle0Forw); // T0 が縮退（forw）
+      const forwDegen1 = collapsed(triangle1Forw); // T1 が縮退（forw）
 
       const degenerateFlipValid = checkBakwDegenerateFlip(
         bakwDegen0,
@@ -320,29 +398,9 @@ export function resolveOverlaps(
         toXY(item!.geom as Position)
       ) as [number, number][];
 
-      // 凸判定: 4 点（共有 2・非共有 2）の凸包の面積と、
-      // 共有辺を挟む 2 三角形の面積の和が一致するかで、
-      // 2 三角形の和が凸四角形になっているかを測る。
-      //
-      // V2（legacyConvexity）は従来どおり絶対座標の面積を 1e-9 固定で比べる
-      // （出力を変えないため）。V3 では以下のように相対許容幅にする。
-      //
-      // 面積は座標の 2 次の量なので、浮動小数点の絶対誤差は座標の 2 次に
-      // 比例して増える。絶対許容幅 1e-9 は画素座標が大きい図では誤差に
-      // 負け、凸なのに非凸と判定される（同じ図を原点から遠くへ
-      // 平行移動すると結果が変わる）。
-      //
-      // 平行移動の不変性: 判定に使う 4 点を共有辺の始点へ平行移動して
-      // から面積を測る。差を取る減算はこの規模では正確（Sterbenz）で、
-      // 局所座標の面積は元の相対位置をそのまま表す。面積・許容幅が
-      // 平行移動で変わらないので、判定も変わらない。
-      //
-      // 許容幅: 相対許容幅 ε × 広がり²。広がりは局所座標の絶対値の
-      // 最大（＝参照点から最も遠い点までの距離。辺の長さの積と同じ
-      // 2 次尺度）。ε は浮動小数点の相対精度（2^-52 ≒ 2.2e-16）の
-      // 数百倍で、実測の面積ノイズ（≒ 3e-17 × 広がり²）より大きく、
-      // 非凸の実際の面積差（1e4 オーダー）より十分小さい。
-      if (legacyConvexity) {
+      // 紙の面で、対角線を入れ替えてよいか（つぶれていない凸な四辺形か）。
+      // V2（legacyTolerances）は、出力を変えないために、従来の面積の比較（固定の幅 1e-9）のままにする。
+      if (legacyTolerances) {
         const hull = convexHull([
           ...sharedForwPositions,
           ...nonSharedForwPositions,
@@ -360,26 +418,13 @@ export function resolveOverlaps(
         if (!almostEqual(hullArea, unionArea)) {
           continue;
         }
-      } else {
-        const origin = sharedForwPositions[0];
-        const local = (p: [number, number]): [number, number] =>
-          [p[0] - origin[0], p[1] - origin[1]];
-        const s0 = local(sharedForwPositions[0]);
-        const s1 = local(sharedForwPositions[1]);
-        const n0 = local(nonSharedForwPositions[0]);
-        const n1 = local(nonSharedForwPositions[1]);
-        const extent = Math.max(
-          ...[s0, s1, n0, n1].map(([x, y]) => Math.hypot(x, y)),
-        );
-        const areaTol = AREA_REL_EPS * extent * extent;
-
-        const hull = convexHull([s0, s1, n0, n1]);
-        const hullArea = polygonArea(hull);
-        const unionArea = triangleArea(s0, s1, n0) + triangleArea(s0, s1, n1);
-
-        if (Math.abs(hullArea - unionArea) > areaTol) {
-          continue;
-        }
+      } else if (
+        !canFlipOnPaper(
+          sharedForwPositions as [[number, number], [number, number]],
+          nonSharedForwPositions as [[number, number], [number, number]],
+        )
+      ) {
+        continue;
       }
 
       removeSearchIndex(searchIndex, trises[0], tins);

@@ -1074,7 +1074,7 @@ export class Tin extends Transform {
 
     // 凸包の辺は反転禁止にしない。重なりを直すのに必要な辺だけが反転され、それでも直らないときは
     // buildWithHull が原因の凸包の辺を外して組み直す。
-    // V2 は凸判定を従来どおり（絶対許容幅 1e-9）にして、出力を変えない。
+    // V2 は、紙の面の判定を従来の固定の幅のままにして、出力を変えない（MaplatTin#96 の直しは V3 だけ）。
     resolveOverlaps(
       this.tins!,
       searchIndex,

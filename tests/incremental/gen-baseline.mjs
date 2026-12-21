@@ -1,5 +1,6 @@
 // 局所更新を切った状態の updateTin() の出力（compiled の digest）の基準を作る。
-// 作り直すときは、確認したい版の src で走らせること。
+// 基準は #102（80ab9b4）の出力に、重なりの解消の凸判定の直し（MaplatTin#96）が入ったもの（その直しの src で
+// 作り直した。変わったのは奈良町の 3 枚・館林城・宇野バスの 2 枚）。作り直すときは、基準にする版の src で走らせること。
 //   node tests/incremental/gen-baseline.mjs > tests/incremental/switch-off-baseline.json
 import { Tin } from "../../src/index.ts";
 import { MAP_NAMES, MODES, digest, mapOptions } from "./fixtures.ts";

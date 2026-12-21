@@ -40,32 +40,32 @@
     "triangles": 960
   },
   "naramachi_yasui_bunko|strict": {
-    "digest": "2cc49818c2411d0c",
+    "digest": "8cf33ef3761dfef7",
     "status": "strict",
     "triangles": 3940
   },
   "naramachi_yasui_bunko|auto": {
-    "digest": "3038a3daee7f9832",
+    "digest": "a4a49c6a79bf64e8",
     "status": "strict",
     "triangles": 3940
   },
   "naramachi_yasui_bunko_core|strict": {
-    "digest": "d99ea04b9563106c",
+    "digest": "c4b5bb414874db3f",
     "status": "strict",
     "triangles": 4289
   },
   "naramachi_yasui_bunko_core|auto": {
-    "digest": "39bb1046ab147bcb",
+    "digest": "59ae0536c2f24a8a",
     "status": "strict",
     "triangles": 4289
   },
   "naramachi_yasui_revised|strict": {
-    "digest": "2cc49818c2411d0c",
+    "digest": "8cf33ef3761dfef7",
     "status": "strict",
     "triangles": 3940
   },
   "naramachi_yasui_revised|auto": {
-    "digest": "3038a3daee7f9832",
+    "digest": "a4a49c6a79bf64e8",
     "status": "strict",
     "triangles": 3940
   },
@@ -90,22 +90,22 @@
     "triangles": 1602
   },
   "uno_bus_gtfs_error|strict": {
-    "digest": "254d22379ccc1d95",
+    "digest": "bc747cf6f8935f20",
     "status": "strict_error",
     "triangles": 2108
   },
   "uno_bus_gtfs_error|auto": {
-    "digest": "d62e1c57c25186de",
+    "digest": "e7ce81f7f9c47c56",
     "status": "loose",
     "triangles": 2108
   },
   "uno_bus_gtfs_loose|strict": {
-    "digest": "254d22379ccc1d95",
+    "digest": "bc747cf6f8935f20",
     "status": "strict_error",
     "triangles": 2108
   },
   "uno_bus_gtfs_loose|auto": {
-    "digest": "d62e1c57c25186de",
+    "digest": "e7ce81f7f9c47c56",
     "status": "loose",
     "triangles": 2108
   }
