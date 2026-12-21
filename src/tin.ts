@@ -67,7 +67,7 @@ import { findRingCulprits } from "./ring-culprits.ts";
 import { findIntersectionsUpTo, MAX_KINKS_PER_DIRECTION } from "./kinks.ts";
 import { insertSearchIndex } from "./searchutils.ts";
 import { counterPoint, createPoint, vertexCalc } from "./vertexutils.ts";
-import { resolveOverlaps } from "./strict-overlap.ts";
+import { isCollapsedTriangle, resolveOverlaps } from "./strict-overlap.ts";
 import { findHullCulprits } from "./hull-culprits.ts";
 import { convexHullEdges, hullEdgeKey } from "./hull-edges.ts";
 import {
@@ -1125,6 +1125,36 @@ export class Tin extends Transform {
   }
 
   /**
+   * strict の最終判定（MaplatTin#131）: つぶれた三角形（片方の面で 3 点が一直線。丸めの幅の内側を含む）が
+   * 残る網は、その線の上で逆変換が 1 つに定まらない。strict が約束する 1 対 1 が成り立たないので、
+   * 交差が無くても strict と報告しない。
+   *
+   * 判定は、網を組む手順と分けて `updateTin()` の最後にだけ行う。つぶれは対角線の入れ替えで消せない
+   * ことがある（#131 の形）ので、組み直しの途中で「strict でない」と見なすと、消せないつぶれのために
+   * 補完点・輪の手当てが空回りし、出力が変わってしまう。
+   */
+  private finalizeStrictStatus(): void {
+    // V2 は出力凍結の方針（#96 から）に従い、strict の報告も変えない
+    if (this.useV2Algorithm) return;
+    if (this.strict_status !== Tin.STATUS_STRICT) return;
+    if (this.hasCollapsedTriangles()) this.strict_status = Tin.STATUS_ERROR;
+  }
+
+  /** 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。 */
+  private hasCollapsedTriangles(): boolean {
+    // forw の三角形は、紙の面の座標（geometry）と地理面の座標（properties の geom）を両方持つ
+    for (const tri of (this.tins?.forw?.features ?? []) as Tri[]) {
+      const ring = tri.geometry!.coordinates[0] as [number, number][];
+      if (isCollapsedTriangle([ring[0], ring[1], ring[2]])) return true;
+      const counter = (["a", "b", "c"] as PropertyTriKey[]).map(
+        (key) => tri.properties![key].geom as [number, number],
+      );
+      if (isCollapsedTriangle(counter)) return true;
+    }
+    return false;
+  }
+
+  /**
    * 点群セットを生成します。
    * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。
    *
@@ -1318,6 +1348,8 @@ export class Tin extends Transform {
     this.meshAhead = false;
     this.bandStale = false;
     this.rebuildAll();
+    // strict の最終判定（MaplatTin#131）。組み直しの手順が全部済んでから、つぶれた三角形が残るかを確かめる
+    this.finalizeStrictStatus();
     // 局所更新のスイッチが入っているときだけ、採用した三角網を取り込む（三角網そのものは変えない）
     if (this.incremental) {
       const imported = meshFromCompiled(this.getCompiled(), this.pointsSet!.edges as Edge[], {

@@ -256,10 +256,11 @@ it("奈良町八水文庫図の strict は 50% の余白で world file 外周を
   const compiled = tin.getCompiled();
   expect(compiled).toHaveProperty("outerTransform", "worldFile");
   expect(compiled).toHaveProperty("worldFile", naramachiModel);
-  // world file の輪のうち、strict を壊す補助頂点を外す手当てで strict になる（MaplatTin#96 の前は、凸な
+  // world file の輪のうち、strict を壊す補助頂点を外す手当てをする（MaplatTin#96 の前は、凸な
   // 四辺形の反転を丸めの誤差で拒み、手当てでも救えず strict_error のままだった）。組み直しの局所化
-  // （incrementalRebuild。既定は入っている）でも同じ輪になる
-  expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+  // （incrementalRebuild。既定は入っている）でも同じ輪になる。
+  // MaplatTin#131: 地理面につぶれた三角形が残るため、strict_error を報告する
+  expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
   expect(tin.kinks).toBeUndefined();
   expect(tin.boundaryDiagnostics!.ringRescue).toBe("thinned");
   // 外した分だけ輪が減り（36 → 33）、採用した輪の補助頂点が compiled に全部書かれる
@@ -280,9 +281,10 @@ it("奈良町八水文庫図の strict は、組み直しの局所化を切っ�
   tin.updateTin();
   const compiled = tin.getCompiled();
   expect(compiled).toHaveProperty("outerTransform", "worldFile");
-  // 局所化を切っても、strict を壊す補助頂点を外す手当てで strict になり、輪は既定と同じ 33 点になる
-  //（MaplatTin#96）。局所の試行を使えない分だけ試行が増え、この数で遅い退行に気づく
-  expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+  // 局所化を切っても、strict を壊す補助頂点を外す手当てで輪は既定と同じ 33 点になる（MaplatTin#96）。
+  // 局所の試行を使えない分だけ試行が増え、この数で遅い退行に気づく。
+  // MaplatTin#131: 地理面につぶれた三角形が残るため、strict_error を報告する
+  expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
   expect(tin.kinks).toBeUndefined();
   expect(tin.boundaryDiagnostics!.ringRescue).toBe("thinned");
   expect(compiled.vertices_points).toHaveLength(33);

@@ -312,10 +312,11 @@ describe("実データ: 紙の面の座標を変えても、同じ三角網に�
     };
 
     it(
-      "元の座標: strict で、補完点の数が合い、紙の面の食い込みが 0.01% 以下",
+      "元の座標: strict の判定を保ち、補完点の数が合い、紙の面の食い込みが 0.01% 以下",
       () => {
         const { shape, intrusion } = original();
-        expect(shape.status).toBe(Tin.STATUS_STRICT);
+        // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error を報告する
+        expect(shape.status).toBe(name === "naramachi_yasui_bunko" ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
         expect(shape.orientationFlips).toBe(0);
         expect(shape.supplementEdges).toHaveLength(supplements);
         expect(intrusion).toBeLessThanOrEqual(1e-4);

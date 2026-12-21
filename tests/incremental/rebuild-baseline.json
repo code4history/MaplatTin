@@ -56,42 +56,42 @@
     "ring": 36
   },
   "naramachi_yasui_bunko|strict": {
-    "status": "strict",
+    "status": "strict_error",
     "forw": 3.8130203456848136e-18,
     "bakw": 0.06767452709768537,
     "supplements": 6,
     "ring": 36
   },
   "naramachi_yasui_bunko|auto": {
-    "status": "strict",
+    "status": "strict_error",
     "forw": 3.8130203456848136e-18,
     "bakw": 0.06767452709768537,
     "supplements": 6,
     "ring": 36
   },
   "naramachi_yasui_bunko_core|strict": {
-    "status": "strict",
+    "status": "strict_error",
     "forw": 5.0844596294226154e-18,
     "bakw": 0.028511977765771898,
     "supplements": 6,
     "ring": 29
   },
   "naramachi_yasui_bunko_core|auto": {
-    "status": "strict",
+    "status": "strict_error",
     "forw": 5.0844596294226154e-18,
     "bakw": 0.028511977765771898,
     "supplements": 6,
     "ring": 29
   },
   "naramachi_yasui_revised|strict": {
-    "status": "strict",
+    "status": "strict_error",
     "forw": 3.8130203456848136e-18,
     "bakw": 0.06767452709768537,
     "supplements": 6,
     "ring": 36
   },
   "naramachi_yasui_revised|auto": {
-    "status": "strict",
+    "status": "strict_error",
     "forw": 3.8130203456848136e-18,
     "bakw": 0.06767452709768537,
     "supplements": 6,

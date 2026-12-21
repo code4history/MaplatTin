@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Transform } from "@maplat/transform";
 import type { Feature, Point, Position } from "geojson";
 import { Tin, type Options } from "../src/index.ts";
+import { isCollapsedTriangle } from "../src/strict-overlap.ts";
 import { countBoundaryFlips } from "../src/boundary-search.ts";
 
 // 凸包の辺を外して組み直すときの、採用する三角網・補助頂点・診断の整合を、乱数の配置で確かめる。
@@ -153,7 +154,16 @@ describe("扇形: 採用する三角網の出どころ", () => {
       if (tin.strict_status === Tin.STATUS_STRICT) {
         if (runs.length > 1) recovered++;
       } else {
-        if (runs[0].tins !== tin.tins) bad.push(`seed ${seed}: strict でないのに、最初の試行の三角網ではない`);
+        // MaplatTin#131: つぶれた三角形が残る網は、回復した試行のものでも strict_error に落とす。
+        // その場合、出どころの規約（strict でないときは最初の試行のもの）は問わない
+        const collapsed = (tin.tins!.forw!.features as { geometry: { coordinates: number[][][] }; properties: Record<string, { geom: number[] }> }[]).some(
+          (tri) => {
+            const ring = tri.geometry.coordinates[0];
+            return isCollapsedTriangle([[ring[0][0], ring[0][1]], [ring[1][0], ring[1][1]], [ring[2][0], ring[2][1]]]) ||
+              isCollapsedTriangle((["a", "b", "c"] as const).map((key) => [tri.properties[key].geom[0], tri.properties[key].geom[1]] as [number, number]));
+          },
+        );
+        if (!collapsed && runs[0].tins !== tin.tins) bad.push(`seed ${seed}: strict でないのに、最初の試行の三角網ではない`);
         if (runs.length > 1) fellBack++;
       }
     }

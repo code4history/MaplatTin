@@ -40,33 +40,33 @@
     "triangles": 960
   },
   "naramachi_yasui_bunko|strict": {
-    "digest": "8cf33ef3761dfef7",
-    "status": "strict",
+    "digest": "a5f587ed604531b6",
+    "status": "strict_error",
     "triangles": 3940
   },
   "naramachi_yasui_bunko|auto": {
-    "digest": "a4a49c6a79bf64e8",
-    "status": "strict",
+    "digest": "76bd0771221fda73",
+    "status": "strict_error",
     "triangles": 3940
   },
   "naramachi_yasui_bunko_core|strict": {
-    "digest": "c4b5bb414874db3f",
-    "status": "strict",
+    "digest": "c9fe3f45d923d108",
+    "status": "strict_error",
     "triangles": 4289
   },
   "naramachi_yasui_bunko_core|auto": {
-    "digest": "59ae0536c2f24a8a",
-    "status": "strict",
+    "digest": "a8b904dd70b88a47",
+    "status": "strict_error",
     "triangles": 4289
   },
   "naramachi_yasui_revised|strict": {
-    "digest": "8cf33ef3761dfef7",
-    "status": "strict",
+    "digest": "a5f587ed604531b6",
+    "status": "strict_error",
     "triangles": 3940
   },
   "naramachi_yasui_revised|auto": {
-    "digest": "a4a49c6a79bf64e8",
-    "status": "strict",
+    "digest": "76bd0771221fda73",
+    "status": "strict_error",
     "triangles": 3940
   },
   "tatebayashi_castle_akimoto|strict": {

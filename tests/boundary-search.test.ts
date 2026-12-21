@@ -199,7 +199,8 @@ it("strict でも診断は探索の時点の両面の値を返す（実際の三
   ];
   const tin = new Tin({ wh: [100, 100], strictMode: Tin.MODE_STRICT, points, incrementalRebuild: false });
   tin.updateTin();
-  expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+  // MaplatTin#131: つぶれた三角形が残る網は strict_error を報告する（診断の値は探索の時点のまま）
+  expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
   expect(tin.boundaryDiagnostics).toEqual({
     margin: 0.15,
     boundaryTriangleFlips: 1,
@@ -212,7 +213,7 @@ it("strict でも診断は探索の時点の両面の値を返す（実際の三
   // 既定（組み直しの局所化が入っている）で局所の試行を採ったときは、採用した三角網で数えた値を返す
   const local = new Tin({ wh: [100, 100], strictMode: Tin.MODE_STRICT, points });
   local.updateTin();
-  expect(local.strict_status).toBe(Tin.STATUS_STRICT);
+  expect(local.strict_status).toBe(Tin.STATUS_ERROR);
   expect(local.rebuildDiagnostics).toMatchObject({ adoptedLocal: true, fellBack: false });
   expect(local.boundaryDiagnostics).toEqual({
     margin: 0.15,

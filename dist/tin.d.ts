@@ -346,6 +346,18 @@ export declare class Tin extends Transform {
     /** `calculateStrictTin` の後半: 両面の交差を数え、`strict_status` と `kinks` を決める。 */
     private detectStrictKinks;
     /**
+     * strict の最終判定（MaplatTin#131）: つぶれた三角形（片方の面で 3 点が一直線。丸めの幅の内側を含む）が
+     * 残る網は、その線の上で逆変換が 1 つに定まらない。strict が約束する 1 対 1 が成り立たないので、
+     * 交差が無くても strict と報告しない。
+     *
+     * 判定は、網を組む手順と分けて `updateTin()` の最後にだけ行う。つぶれは対角線の入れ替えで消せない
+     * ことがある（#131 の形）ので、組み直しの途中で「strict でない」と見なすと、消せないつぶれのために
+     * 補完点・輪の手当てが空回りし、出力が変わってしまう。
+     */
+    private finalizeStrictStatus;
+    /** 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。 */
+    private hasCollapsedTriangles;
+    /**
      * 点群セットを生成します。
      * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。
      *

@@ -39,7 +39,7 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
         const tin = new Tin({ ...mapOptions(name, mode), incrementalRebuild: true });
         tin.updateTin();
         const stats = tin.rebuildDiagnostics!;
-        // strict の状態は、今と同じ（strict の地図が strict_error・loose に落ちない）
+        // strict の状態は、今と同じ。奈良町は MaplatTin#131 で strict_error になる（地理面につぶれた三角形が残る）
         expect(tin.strict_status).toBe(base.status);
         expect(stats.fellBack).toBe(false);
         // 今の手順で全部を組むのは、最初の 1 回だけ
@@ -50,7 +50,7 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
           expect(digest(tin.getCompiled())).toBe(switchOff[`${name}|${mode}`].digest);
           return;
         }
-        expect(tin.strict_status).toBe("strict");
+        expect(tin.strict_status).toBe(name.startsWith("naramachi_") ? "strict_error" : "strict");
         expect(tin.kinks).toBeUndefined();
         expect(orientationFlips(tin)).toBe(0);
         // 食い込み: 紙の面は今の値以下。地理面は、今の値以下か、上の表の値
@@ -62,12 +62,19 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
         const compiled = JSON.parse(JSON.stringify(tin.getCompiled()));
         const reader = new Transform();
         reader.setCompiled(compiled);
+        // MaplatTin#131: strict_error の網は逆変換を断る。順変換だけ確かめる
+        const backwardAllowed = compiled.strict_status !== "strict_error";
         let worst = 0;
         for (const [forw, bakw] of tin.points) {
           const geo = reader.transform(forw, false) as number[];
+          worst = Math.max(worst, Math.hypot(geo[0] - bakw[0], geo[1] - bakw[1]));
+          if (!backwardAllowed) continue;
           const paper = reader.transform(bakw, true) as number[];
           expect(paper).not.toBe(false);
-          worst = Math.max(worst, Math.hypot(geo[0] - bakw[0], geo[1] - bakw[1]), Math.hypot(paper[0] - forw[0], paper[1] - forw[1]));
+          worst = Math.max(worst, Math.hypot(paper[0] - forw[0], paper[1] - forw[1]));
+        }
+        if (!backwardAllowed) {
+          expect(() => reader.transform(tin.points[0][1], true)).toThrow(/Backward transform is not allowed/);
         }
         expect(worst).toBeLessThan(1e-6);
         // 必須エッジは、全部、三角網の辺にある

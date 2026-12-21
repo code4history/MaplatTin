@@ -39,9 +39,10 @@ describe.each(SIX_MAPS)("%s（補完点の上限 %i 点）", (name, limit) => {
 
     // 受け入れ条件 1・2
     it(
-      "紙の面の食い込みが 0.01% 以下で、strict を保ち、反転が 0",
+      "紙の面の食い込みが 0.01% 以下で、strict の判定を保ち、反転が 0",
       () => {
-        expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+        // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error を報告する
+        expect(tin.strict_status).toBe(name === "naramachi_yasui_bunko" ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
         expect(orientationFlips(tin)).toBe(0);
         expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(1e-4);
       },
@@ -120,7 +121,7 @@ describe.each([
   ["incrementalRebuild: false", { incrementalRebuild: false }]
 ] as [string, Partial<Options>][])("人間が補完点と同じ位置に対応点を打つ（%s）", (_label, extra) => {
   it.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"])(
-    "%s: 補完点が 0 で、strict のまま、食い込みが 0.01% 以下",
+    "%s: 補完点が 0 で、strict の判定を保ち、食い込みが 0.01% 以下",
     (name) => {
       const auto = cachedFixture(name, Tin.MODE_AUTO, extra);
       const follow = auto.yaxisMode === Tin.YAXIS_FOLLOW;
@@ -130,7 +131,8 @@ describe.each([
       const tin = new Tin({ ...options, points: [...options.points!, ...human] as Options["points"], ...extra });
       tin.updateTin();
       expect(tin.supplementPairs).toHaveLength(0);
-      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error を報告する
+      expect(tin.strict_status).toBe(name === "naramachi_yasui_bunko" ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
       expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(1e-4);
     },
     REAL_DATA_TIMEOUT_MS
@@ -335,7 +337,8 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
     (name, seed, size, count, intrusionLimit) => {
       const tin = build(name, seed, size);
       const without = build(name, seed, size, { supplementPairs: false });
-      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      // MaplatTin#131: 部分集合では地理面につぶれた三角形が残ることがあり、strict_error を報告する
+      expect(tin.strict_status).toBe(seed === 244 ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
       expect(tin.supplementDiagnostics).toMatchObject({ rounds: 1, batches: 1, perEdge: 0 });
       expect(tin.supplementPairs).toHaveLength(count);
       expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(intrusionLimit + 1e-6);
@@ -502,17 +505,24 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bu
           samples.push([(p[0] + q[0] + r[0]) / 3, (p[1] + q[1] + r[1]) / 3]);
         }
         expect(samples.length).toBeGreaterThan(tin.supplementPairs.length);
+        // MaplatTin#131: 地理面につぶれた三角形が残る網は strict_error で、逆変換を断る
+        const backwardAllowed = compiled.strict_status !== "strict_error";
         let maxDiff = 0;
         let maxRoundTrip = 0;
         for (const xy of samples) {
           const expected = tin.transform(xy, false) as number[];
           const actual = reader.transform(xy, false) as number[];
           maxDiff = Math.max(maxDiff, Math.hypot(expected[0] - actual[0], expected[1] - actual[1]));
+          if (!backwardAllowed) continue;
           const back = reader.transform(actual, true) as number[];
           maxRoundTrip = Math.max(maxRoundTrip, Math.hypot(back[0] - xy[0], back[1] - xy[1]));
         }
         expect(maxDiff).toBeLessThanOrEqual(1e-6);
-        expect(maxRoundTrip).toBeLessThanOrEqual(1e-6);
+        if (backwardAllowed) {
+          expect(maxRoundTrip).toBeLessThanOrEqual(1e-6);
+        } else {
+          expect(() => reader.transform(samples[0], true)).toThrow(/Backward transform is not allowed/);
+        }
       },
       REAL_DATA_TIMEOUT_MS
     );

@@ -95,11 +95,11 @@ const RESCUED: Record<string, { digest: string; ring: number; supplements: numbe
     worldFile: { digest: "fbbac247a94973e8", ring: 36, outer: "worldFile", attempts: 6 }
   },
   "naramachi_yasui_bunko_core|strict": {
-    digest: "c4b5bb414874db3f", ring: 31, supplements: 6, attempts: 18,
-    worldFile: { digest: "d0581139a33a233e", ring: 31, outer: "extrapolate", attempts: 19 }
+    digest: "c9fe3f45d923d108", ring: 31, supplements: 6, attempts: 18,
+    worldFile: { digest: "d45ef94bb36862d5", ring: 31, outer: "extrapolate", attempts: 19 }
   },
   "naramachi_yasui_bunko_core|auto": {
-    digest: "59ae0536c2f24a8a", ring: 31, supplements: 6, attempts: 18,
+    digest: "a8b904dd70b88a47", ring: 31, supplements: 6, attempts: 18,
     worldFile: { digest: "d21d7aa955d793be", ring: 31, outer: "extrapolate", attempts: 19 }
   }
 };
@@ -123,9 +123,10 @@ describe.each(LAYERS)("%s", (name, paperLimit, geoLimit) => {
     const tin = build(name, mode);
 
     it(
-      "V3 も strict になり、交差・向きの反転が無い（strict を壊す補助頂点だけを外した輪）",
+      "V3 も strict の判定を保ち、交差・向きの反転が無い（strict を壊す補助頂点だけを外した輪）",
       () => {
-        expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+        // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error を報告する
+        expect(tin.strict_status).toBe(name === "naramachi_yasui_bunko_core" ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
         expect(tin.kinks).toBeUndefined();
         expect(orientationFlips(tin)).toBe(0);
         expect(tin.boundaryDiagnostics!.ringRescue).toBe("thinned");
@@ -143,14 +144,20 @@ describe.each(LAYERS)("%s", (name, paperLimit, geoLimit) => {
       "Transform で読み直しても、GCP が往復し、逆変換を拒まれない",
       () => {
         const compiled = JSON.parse(JSON.stringify(tin.getCompiled()));
-        expect(compiled.strict_status).toBe("strict");
+        // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error で逆変換を断る
+        const backwardAllowed = name !== "naramachi_yasui_bunko_core";
+        expect(compiled.strict_status).toBe(backwardAllowed ? "strict" : "strict_error");
         const reader = new Transform();
         reader.setCompiled(compiled);
         for (const [forw, bakw] of tin.points) {
           const toGeo = reader.transform(forw, false) as number[];
           expect(Math.hypot(toGeo[0] - bakw[0], toGeo[1] - bakw[1])).toBeLessThanOrEqual(1e-6);
+          if (!backwardAllowed) continue;
           const toPaper = reader.transform(bakw, true) as number[];
           expect(Math.hypot(toPaper[0] - forw[0], toPaper[1] - forw[1])).toBeLessThanOrEqual(1e-6);
+        }
+        if (!backwardAllowed) {
+          expect(() => reader.transform(tin.points[0][1], true)).toThrow(/Backward transform is not allowed/);
         }
       },
       REAL_DATA_TIMEOUT_MS
@@ -247,7 +254,8 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
     for (const mode of [Tin.MODE_STRICT, Tin.MODE_AUTO] as const) {
       const tin = new Tin({ wh: [1000, 800], points, strictMode: mode, incrementalRebuild: false });
       tin.updateTin();
-      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      // MaplatTin#131: つぶれた三角形が残る網は strict_error を報告する
+      expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
       expect(tin.boundaryDiagnostics!.ringRescue).toBe("corners");
       expect(tin.getCompiled().vertices_points).toHaveLength(4);
       // V2 の四隅（min の推定）とは、地理側の位置が違う（V3 の推定のまま）
@@ -406,12 +414,13 @@ describe("world file 外周（B）でも strict にする", () => {
   );
 
   it(
-    "B から C（扇形）へ落ちる奈良町も、手当てで strict になる",
+    "B から C（扇形）へ落ちる奈良町も、手当てする（MaplatTin#131 で strict_error になる）",
     () => {
       const worldFile = fitWorldFile(load("naramachi_yasui_bunko_core").gcps as PointSet[]);
       const tin = build("naramachi_yasui_bunko_core", "strict", { outerTransform: "worldFile", worldFile });
       expect(tin.getCompiled()).toHaveProperty("outerTransform", "extrapolate");
-      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      // MaplatTin#131: 地理面につぶれた三角形が残るため、strict_error
+      expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
       expect(tin.boundaryDiagnostics).toMatchObject({
         requestedOuterTransform: "worldFile",
         outerTransform: "extrapolate",

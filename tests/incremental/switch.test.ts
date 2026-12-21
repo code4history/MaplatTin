@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { PointSet, WorldFile } from "@maplat/transform";
+import type { PointSet, Tri, WorldFile } from "@maplat/transform";
 import { Tin, type Options } from "../../src/index.ts";
+import { isCollapsedTriangle } from "../../src/strict-overlap.ts";
 import { MAP_NAMES, MODES, digest, loadMap, mapOptions } from "./fixtures.ts";
 import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 
@@ -57,8 +58,17 @@ function expectRoundTrip(options: Options, extra: Partial<Options> = { increment
   expect(tin.incrementalFailure).toBeUndefined();
   expect(model).toBeDefined();
   expect(JSON.stringify(model!.toCompiled())).toBe(JSON.stringify(compiled));
-  // 局所の判定（S1 と S2）は、今の交差の数え上げと同じ結論になる
-  expect(model!.mesh.isStrict()).toBe(compiled.strict_status === "strict");
+  // 局所の判定（S1 と S2）と、MaplatTin#131 のつぶれの判定を合わせたものが、strict の報告になる
+  const collapsed = (tin.tins!.forw!.features as Tri[]).some((tri) => {
+    const ring = tri.geometry!.coordinates[0] as [number, number][];
+    return (
+      isCollapsedTriangle([ring[0], ring[1], ring[2]]) ||
+      isCollapsedTriangle(
+        (["a", "b", "c"] as const).map((key) => tri.properties![key].geom as [number, number]),
+      )
+    );
+  });
+  expect(model!.mesh.isStrict() && !collapsed).toBe(compiled.strict_status === "strict");
   const audit = model!.mesh.audit();
   expect(audit).toMatchObject({
     triangles: compiled.tins_points[0].length,
@@ -166,10 +176,11 @@ describe("局所更新のスイッチ: 入れても updateTin() は変わらず�
       }, TIMEOUT);
     }
 
-    it("world file 外周の網（奈良町。今の手順では strict_error、既定では strict）", () => {
+    it("world file 外周の網（奈良町。#96 で strict になっていたが、#131 で strict_error に戻る）", () => {
       const options = mapOptions("naramachi_yasui_bunko", "strict");
       const tin = expectRoundTrip({ ...options, outerTransform: "worldFile", worldFile: fitWorldFile(options.points!) }, {});
-      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      // MaplatTin#131: 地理面につぶれた三角形が残るため、strict_error
+      expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
       expect(tin.rebuildDiagnostics).toMatchObject({ adoptedLocal: true, fellBack: false });
     }, TIMEOUT * 2);
   });

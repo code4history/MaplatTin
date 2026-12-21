@@ -197,7 +197,8 @@ describe.each([
   ["fushimijo_maplat", Tin.STATUS_STRICT, 0.0001], // 0.00%（0.0003%・16.09%）
   ["1932_nobeoka", Tin.STATUS_STRICT, 0.0001], // 0.00%（3.80%。扇形外挿を最小二乗にした #91 の時点 7.53%・10.94%）
   ["tatebayashi_castle_akimoto", Tin.STATUS_STRICT, 0.0001], // 0.00%（4.98%・9.33%）
-  ["naramachi_yasui_bunko", Tin.STATUS_STRICT, 0.0001], // 0.00%（3.61%・5.59%。base は strict_error）
+  // MaplatTin#131: 地理面につぶれた三角形が残り、strict_error を報告する（V2 は出力凍結で strict のまま）
+  ["naramachi_yasui_bunko", Tin.STATUS_ERROR, 0.0001], // 0.00%（3.61%・5.59%。base は strict_error）
   // strict に戻せない地図は、凸包の辺を全部制約にした三角網を採る（外して得るものが無い）。16.26%→0.04%
   ["uno_bus_gtfs_error", Tin.STATUS_LOOSE, 0.0005]
 ] as const)("%s", (name, status, limit) => {
