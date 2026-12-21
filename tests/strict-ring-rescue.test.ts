@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transform, type PointSet, type WorldFile } from "@maplat/transform";
 import { Tin, type Options } from "../src/index.ts";
+import { isCollapsedTriangle } from "../src/strict-overlap.ts";
 import { REAL_DATA_TIMEOUT_MS } from "./timeouts.ts";
 import { orientationFlips, fixtureOptions } from "./supplement-fixtures.ts";
 import { intrusionFraction } from "./hull-intrusion.ts";
@@ -174,6 +175,18 @@ describe.each(LAYERS)("%s", (name, paperLimit, geoLimit) => {
   });
 });
 
+/** 補助頂点を含む三角形のうち、地理面でつぶれているもの（頂点の添字を "|" でつないだ名前）。 */
+function collapsedBandTriangles(tin: Tin): string[] {
+  const out: string[] = [];
+  for (const tri of tin.tins!.forw!.features) {
+    const { a, b, c } = tri.properties!;
+    const ids = [a, b, c].map(({ index }) => String(index));
+    if (!ids.some((id) => id.startsWith("b"))) continue;
+    if (isCollapsedTriangle([a, b, c].map(({ geom }) => [geom[0], geom[1]] as [number, number]))) out.push(ids.join("|"));
+  }
+  return out;
+}
+
 describe("手当ては、必要なときだけ・戻せるときだけ", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -236,9 +249,10 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
   // 補助頂点を外すだけでは救えず、四隅だけにして交差が無くなる入力（乱数 1500 件のうち 4 件。5 点）。
   // 縮尺と回転の推定は V3 のまま（farLsq）。V2 と同じ min には戻さない。
   // この入力は、四隅の輪の辺 b3–b0 が、地理面で対応点 2 をちょうど通る（輪は、いちばん外の点を通るまで広げる）。
-  // 三角形 2|b3|b0 が地理面でつぶれるので、交差は無いが strict とは報告しない（MaplatTin#131）。外周の辺の上なので
-  // 補完点では消せない。strict 指定は第 2 段の網のまま strict_error、auto は loose の三角網へ組み直す
-  it("第 1 段で救えない入力は、四隅だけの輪（第 2 段）で交差が無くなる（輪の辺が対応点を通るので strict とは報告しない）", () => {
+  // 三角形 2|b3|b0 が地理面でつぶれるので、交差は無いが、そのままでは strict と報告できない（MaplatTin#131）。
+  // 外周の辺の上なので補完点では消せない。輪を、点の外側へ余裕を取って広げて組み直す（MaplatTin#133）と、
+  // 第 1 段（strict を壊す補助頂点だけを外す）で strict になる（四隅だけにしなくて済む）
+  it("第 1 段で救えない入力は、四隅だけの輪（第 2 段）で交差が無くなる（輪の辺が対応点を通るので、輪を広げて組み直す）", () => {
     const points = JSON.parse(
       '[[[178.27627263963223,370.8580033108592],[312.5045376457274,-479.58504224196076]],' +
         '[[44.34795059263706,141.4984718337655],[166.7039531841874,-147.55739917978644]],' +
@@ -249,22 +263,39 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
     const v2 = new Tin({ wh: [1000, 800], points, strictMode: "strict", useV2Algorithm: true });
     v2.updateTin();
     expect(v2.strict_status).toBe(Tin.STATUS_STRICT);
-    const tin = new Tin({ wh: [1000, 800], points, strictMode: Tin.MODE_STRICT, incrementalRebuild: false });
-    tin.updateTin();
-    expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
-    expect(tin.kinks).toBeUndefined();
-    expect(tin.boundaryDiagnostics!.ringRescue).toBe("corners");
-    expect(tin.getCompiled().vertices_points).toHaveLength(4);
-    // V2 の四隅（min の推定）とは、地理側の位置が違う（V3 の推定のまま）
-    expect(tin.getCompiled().vertices_points).not.toEqual(v2.getCompiled().vertices_points);
-    // auto は「strict にならなければ loose」。loose の三角網（輪の手当てをしない 36 区分）で、逆変換も通る
-    const auto = new Tin({ wh: [1000, 800], points, strictMode: Tin.MODE_AUTO, incrementalRebuild: false });
-    auto.updateTin();
-    expect(auto.strict_status).toBe(Tin.STATUS_LOOSE);
-    expect(auto.boundaryDiagnostics!.ringRescue).toBeUndefined();
-    for (const [forw, bakw] of points) {
-      const back = auto.transform(bakw as number[], true) as number[];
-      expect(Math.hypot(back[0] - forw[0], back[1] - forw[1])).toBeLessThan(1e-6);
+    for (const mode of [Tin.MODE_STRICT, Tin.MODE_AUTO]) {
+      const tin = new Tin({ wh: [1000, 800], points, strictMode: mode, incrementalRebuild: false });
+      // 輪を広げる前の網（第 2 段の四隅だけの輪）を、輪を広げる手当ての入口で控える
+      const internals = tin as unknown as { retryWithRingClearance: () => boolean };
+      const retry = internals.retryWithRingClearance.bind(tin);
+      let before: { status?: string; kinks: unknown; rescue?: string; vertices: unknown[]; collapsed: string[] } | undefined;
+      internals.retryWithRingClearance = () => {
+        before = {
+          status: tin.strict_status,
+          kinks: tin.kinks,
+          rescue: tin.boundaryDiagnostics!.ringRescue,
+          vertices: tin.getCompiled().vertices_points,
+          collapsed: collapsedBandTriangles(tin),
+        };
+        return retry();
+      };
+      tin.updateTin();
+      // 輪を広げる前: 第 2 段（四隅だけの輪）で交差が無くなっている。輪の辺 b3–b0 が対応点 2 を通る
+      expect(before).toMatchObject({ status: "strict", kinks: undefined, rescue: "corners" });
+      expect(before!.vertices).toHaveLength(4);
+      // V2 の四隅（min の推定）とは、地理側の位置が違う（V3 の推定のまま）
+      expect(before!.vertices).not.toEqual(v2.getCompiled().vertices_points);
+      expect(before!.collapsed).toEqual(["2|b3|b0"]);
+      // 輪を広げた後: strict。つぶれた三角形は無く、逆変換も通る
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.kinks).toBeUndefined();
+      expect(tin.boundaryDiagnostics).toMatchObject({ ringClearance: true, ringRescue: "thinned" });
+      expect(tin.getCompiled().vertices_points).toHaveLength(22);
+      expect(collapsedBandTriangles(tin)).toEqual([]);
+      for (const [forw, bakw] of points) {
+        const back = tin.transform(bakw as number[], true) as number[];
+        expect(Math.hypot(back[0] - forw[0], back[1] - forw[1])).toBeLessThan(1e-6);
+      }
     }
   });
 

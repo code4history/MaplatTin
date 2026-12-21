@@ -8,6 +8,7 @@ import type { Position } from "geojson";
 import { worldFileToCrs, type Edge, type EdgeSet, type PointSet, type WorldFile } from "@maplat/transform";
 import { orient2d } from "robust-predicates";
 import { convexHullEdges } from "../hull-edges.ts";
+import { isCollapsedTriangle } from "../strict-overlap.ts";
 import { BandStats } from "./band.ts";
 import type { SupplementPair, SupplementPairRecord } from "../supplement-pairs.ts";
 import type { CompiledWithSupplement } from "../tin.ts";
@@ -21,6 +22,26 @@ import {
   type EdgeId,
   type PointId
 } from "./mesh.ts";
+
+/** {@link isDuplicateNeedle} で、2 頂点を「同じ位置」とみなす、三角形の辺の長さに対する距離の割合。 */
+const NEEDLE_RATIO = 1e-6;
+
+/**
+ * 三角形が、両面でほぼ同じ位置にある 2 頂点を持つ針か（2 頂点の距離が、両面とも、残りの頂点までの距離の
+ * {@link NEEDLE_RATIO} 以下）。古い保存物の中継点の重なりは、この割合が 1e-9 以下。片方の面だけでつぶれた
+ * 三角形（もう片方の面では面積を持つ）は、面積を持つ面で 2 頂点が離れているので、針ではない。
+ */
+function isDuplicateNeedle(corners: readonly { forw: Position; bakw: Position }[]): boolean {
+  const distance = (p: Position, q: Position) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  for (let k = 0; k < 3; k++) {
+    const [p, q, r] = [corners[k], corners[(k + 1) % 3], corners[(k + 2) % 3]];
+    const near = (["forw", "bakw"] as const).every(
+      (plane) => distance(p[plane], q[plane]) <= NEEDLE_RATIO * Math.max(distance(p[plane], r[plane]), distance(q[plane], r[plane]))
+    );
+    if (near) return true;
+  }
+  return false;
+}
 
 /** 網を取り込めない理由。 */
 export type ImportFailure =
@@ -191,6 +212,45 @@ export class MeshModel {
         bakw: copyPosition(bakw)
       };
     });
+  }
+
+  /**
+   * 補完点の記録に、指す先の無いもの（補完点そのもの・分けた辺の端・載っていた点のどれかが、網に無い）が
+   * あるか。局所の編集の歯止め（MaplatTin#134）: あれば、その網は書き出せないので、全部組み直しへ落とす。
+   */
+  hasDanglingSupplements(): boolean {
+    const { vertices } = this.mesh;
+    return this.supplements.some(
+      (supplement) =>
+        !vertices.has(supplement.vertex) ||
+        supplement.edge.some((end) => !vertices.has(end)) ||
+        (supplement.anchor !== undefined && !vertices.has(supplement.anchor))
+    );
+  }
+
+  /**
+   * 片方の面でつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が、網にあるか。`Tin#updateTin()` の
+   * strict の最終判定（MaplatTin#131）と同じ判定（幅は座標の大きさと広がりに比例）。局所の編集は、新しい
+   * 三角形を面積の絶対値（2×面積 ≥ 1e-6）で受け入れるので、編集の後にこれで確かめる（MaplatTin#134）。
+   *
+   * 両面でほぼ同じ位置にある 2 頂点を持つ針の三角形（{@link isDuplicateNeedle}）だけは数えない。古い版が
+   * 保存した compiled には、必須エッジの同じ折れ点から、数 ULP だけ離れた中継点が 2 つできているものがあり、
+   * その 2 点を持つ三角形は、両面で同じように細い（片方の面だけでつぶれた形ではなく、向きも両面で合う）が、
+   * 座標の大きい面では、つぶれの幅の内側に入る。これを数えると、そういう保存物を戻した網への局所の編集が
+   * 毎回全部組み直しへ落ち、保存物を戻して編集を続け、そのまま保存し直す経路（`collectIncrementalEvidence`）が
+   * 使えなくなる。全部組み直し（`updateTin()`）の最終判定は、今までどおり、この針も数える。
+   */
+  hasCollapsedTriangles(): boolean {
+    const { mesh } = this;
+    for (const triangle of mesh.triangles.values()) {
+      const corners = triangle.map((vertex) => mesh.vertices.get(vertex)!);
+      for (const plane of ["forw", "bakw"] as const) {
+        if (!isCollapsedTriangle(corners.map((corner) => [corner[plane][0], corner[plane][1]]))) continue;
+        if (isDuplicateNeedle(corners)) continue;
+        return true;
+      }
+    }
+    return false;
   }
 
   /** 帯の判定のための量を捨てる（帯・凸包が変わったとき。次に要るときに作り直す）。 */

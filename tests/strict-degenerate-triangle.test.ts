@@ -196,6 +196,104 @@ describe("MaplatTin#131: つぶれた三角形を補完点で消し、strict の
   );
 });
 
+// MaplatTin#134: 必須エッジの折れ点が凸包の際でつぶれる形。つぶれた三角形の、いちばん長い辺を挟んだ隣の三角形が
+// 補助頂点を含む。以前は「補助頂点が絡む」として手当てを足さず、strict_error（auto は loose）になっていた。
+// 分ける辺の両端は補助頂点ではないので、輪は変わらない。補完点を足して strict のまま通す。
+describe("MaplatTin#134: 隣の三角形が補助頂点を含むつぶれも、補完点で消す", () => {
+  // 無作為の対応点に必須エッジを足した入力（紙は 1000 px 四方・地理は紙の y を反転して数 m〜十数 m の誤差）
+  const cases = [
+    {
+      label: "紙面でつぶれる（紙面でまっすぐな道が、地理面では曲がっている）",
+      collapsed: "forw:5|e0|e1",
+      relief: { edge: [5, "e1"], anchor: "e0" },
+      ring: "b8",
+      rebuilds: [true, false],
+      input: {
+        points: [[[423,459],[424.6655025165528,-454.4427514737472]],[[655,845],[651.1025730310939,-842.7125086006708]],[[188,316],[192.11732980282977,-320.43970050429925]],[[54,317],[57.87460846453905,-320.75916611170396]],[[375,594],[374.06507280888036,-598.7319525294006]],[[157,570],[160.4006898314692,-565.7265186682343]],[[406,845],[404.0441624694504,-846.6699211555533]],[[697,672],[701.4485514913686,-675.0705237388611]],[[646,835],[642.8654309492558,-836.4473394001834]],[[429,416],[429.87672989582643,-417.29501584218815]]],
+        edges: [[[[105.5,443.5]],[[126.80581484529993,-483.8277841472835],[84.22369342030414,-405.69047803724374]],[5,3]]],
+      },
+    },
+    {
+      label: "地理面でつぶれる（地理面でまっすぐな道が、紙面では曲がっている）",
+      collapsed: "bakw:e3|e4|27",
+      relief: { edge: [27, "e4"], anchor: "e3" },
+      ring: "b10",
+      // 組み直しの局所化を切ると、別の三角網になり、この三角形はできない（つぶれが無い）
+      rebuilds: [true],
+      input: {
+        points: [[[424,388],[416.06982627511024,-395.4224111624062]],[[293,237],[293.55455496767536,-245.32347068935633]],[[586,122],[585.8619373422116,-119.01451163855381]],[[260,947],[270.5697887658607,-940.5268976027146]],[[812,416],[813.6202390484978,-404.9073752972763]],[[308,932],[308.37903634947725,-924.6426150894258]],[[431,639],[441.94416239648126,-642.67292308365]],[[905,510],[894.8460198543034,-504.38168201595545]],[[711,788],[716.4782377788797,-785.903563908767]],[[132,632],[130.1481638213154,-622.6461211561691]],[[60,267],[51.43114209873602,-275.3886552369222]],[[941,909],[933.7006253274158,-911.5589631928597]],[[347,347],[339.7914372587111,-348.16396247176453]],[[289,841],[277.94973314600065,-837.4939073019195]],[[281,690],[278.607270401204,-694.4451320602093]],[[632,492],[637.5738500785083,-480.75849744072184]],[[272,791],[271.34211867512204,-800.7555795044173]],[[158,503],[159.44292899640277,-501.1434882734902]],[[111,71],[104.65960147697479,-58.6652802398894]],[[293,368],[304.8242230499163,-361.36041973438114]],[[917,894],[926.0331668208819,-893.6511883393396]],[[400,949],[392.66207756008953,-941.8677233401686]],[[111,652],[117.33473405614495,-659.9864662780892]],[[412,419],[417.19825477385893,-410.44129697815515]],[[643,546],[646.079246066045,-534.0476415448356]],[[801,506],[798.466719528893,-494.9604334253818]],[[327,349],[325.12989571946673,-339.5024603474885]],[[60,691],[70.95006885007024,-698.8880503133405]]],
+        edges: [[[],[[78.04613391218575,-683.7969167758448],[93.73607784976298,-678.9527745716231],[109.21451783385993,-673.8564436631303]],[27,22]],[[[96.2037435412407,650.1008875906467],[86.77492491444573,585.4145885192323],[123.88411975521595,544.9874666809104]],[[90.3516688624518,-648.233957232524],[118.92645694384186,-601.684966413499],[122.35936430204208,-543.8847082437965]],[27,17]],[[[162.6125477112752,175.54831531946547],[263.60961500553725,249.83406308302656]],[[181.41486291344987,-152.92861481527405],[229.41668292628526,-266.2058712233458]],[18,19]]],
+      },
+    },
+  ] as const;
+
+  describe.each(cases)("$label", ({ collapsed, relief, ring, rebuilds, input }) => {
+    const build = (extra: Partial<Options> = {}) => {
+      const tin = new Tin({ wh: [1000, 1000], strictMode: Tin.MODE_STRICT, ...input, ...extra } as unknown as Options);
+      tin.updateTin();
+      return tin;
+    };
+
+    it("手当てを切ると、つぶれた三角形が 1 つ残る（strict とは報告しない）", () => {
+      const tin = build({ supplementPairs: false });
+      expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
+      expect(tin.kinks).toBeUndefined();
+      expect(collapsedTriangles(tin)).toEqual([collapsed]);
+    });
+
+    it.each(rebuilds)("incrementalRebuild=%s: 補完点 1 点で strict になり、輪は変わらず、往復が 1 対 1", (incrementalRebuild) => {
+      const tin = build({ incrementalRebuild });
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.kinks).toBeUndefined();
+      expect(collapsedTriangles(tin)).toEqual([]);
+      const reliefs = tin.supplementPairs.filter(({ kind }) => kind === "collapsedTriangle");
+      expect(reliefs).toHaveLength(1);
+      expect(reliefs[0]).toMatchObject(relief);
+      // 輪を広げる手当て（MaplatTin#133）は使っていない
+      expect(tin.boundaryDiagnostics!.ringClearance).toBeUndefined();
+      // 補完点を囲む 4 つの三角形のうち 2 つが、同じ補助頂点 1 つを持つ（補助頂点どうしの辺は作らない）
+      const compiled = tin.getCompiled();
+      const id = `e${reliefs[0].node}`;
+      const around = compiled.tins_points[0].filter((triangle) => triangle.includes(id));
+      expect(around).toHaveLength(4);
+      const withRing = around.filter((triangle) => triangle.some((index) => String(index).startsWith("b")));
+      expect(withRing).toHaveLength(2);
+      for (const triangle of withRing) {
+        expect(triangle.filter((index) => String(index).startsWith("b"))).toEqual([ring]);
+      }
+      // 補助頂点の輪・重心・ほかの補完点は、手当てを切った網と同じ
+      const without = build({ incrementalRebuild, supplementPairs: false }).getCompiled();
+      expect(compiled.vertices_points).toEqual(without.vertices_points);
+      expect(compiled.centroid_point).toEqual(without.centroid_point);
+      expect(compiled.tins_points[0]).toHaveLength(without.tins_points[0].length + 2);
+      expect(roundTripAround(tin)).toBeLessThan(1e-6);
+    });
+
+    it("auto でも strict（loose へ組み直さない）", () => {
+      expect(build({ strictMode: Tin.MODE_AUTO }).strict_status).toBe(Tin.STATUS_STRICT);
+    });
+
+    it("局所更新の網へ取り込め、帯を差し替えても strict のまま", () => {
+      const tin = build({ incremental: true, incrementalBand: true });
+      expect(tin.incrementalFailure).toBeUndefined();
+      const model = tin.incrementalMesh!;
+      expect(model.mesh.audit()).toMatchObject({ bad: [], badMatches: true, indexMatches: true, boundarySimple: true });
+      expect(model.hasCollapsedTriangles()).toBe(false);
+      // 帯（補助頂点を含む三角形。補完点の周りの 2 つを含む）を作り直す
+      const patch = tin.refreshBand();
+      if (patch) {
+        expect(patch.strict_status).toBe("strict");
+        expect(model.mesh.audit()).toMatchObject({ bad: [], badMatches: true, indexMatches: true, boundarySimple: true });
+        expect(model.hasCollapsedTriangles()).toBe(false);
+        expect(model.hasDanglingSupplements()).toBe(false);
+      }
+      // 書き出した compiled を読み直せる
+      const reader = new Tin({ incremental: true });
+      expect(reader.restoreMesh(JSON.parse(JSON.stringify(tin.getCompiled())))).toEqual({ ok: true });
+    });
+  });
+});
+
 describe("relieveCollapsedTriangles: 置き方と、足せない形", () => {
   // Issue #131 の形を小さくしたもの。地理面で A・B・C が一直線（B は A–C の 1/4 の位置）、紙面では B が外へ出る。
   // 隣の三角形の頂点 D は、紙面で B・C の延長の上にある（対角線を B–D に入れ替えると、紙面でつぶれる）
@@ -258,13 +356,43 @@ describe("relieveCollapsedTriangles: 置き方と、足せない形", () => {
     expect(relieved.added[0].geo[1]).toBeCloseTo(3 * 10 + 4e6, 6);
   });
 
-  it("足せない形では何もしない（分ける辺が必須エッジ・辺の向こうに三角形が無い・補助頂点が絡む）", () => {
+  it("足せない形では何もしない（分ける辺が必須エッジ・辺の向こうに三角形が無い・つぶれた三角形が補助頂点を含む）", () => {
     expect(relieveCollapsedTriangles(mesh, new Set([reliefEdgeKey("e1", "e2")]), 0)).toBeUndefined();
     expect(relieveCollapsedTriangles([mesh[0]], new Set(), 0)).toBeUndefined();
-    const band = [triangle(A, B, C), triangle(A, C, { ...D, id: "b3" })];
-    expect(relieveCollapsedTriangles(band, new Set(), 0)).toBeUndefined();
+    // つぶれた三角形そのものが補助頂点を含む形（輪の辺が点を通る形。MaplatTin#133）は、輪を広げて直す
     const outer = [triangle({ ...A, id: "b0" }, B, { ...C, id: "b1" }), triangle({ ...A, id: "b0" }, { ...C, id: "b1" }, D)];
     expect(relieveCollapsedTriangles(outer, new Set(), 0)).toBeUndefined();
+    const middle = [triangle(A, { ...B, id: "b2" }, C), triangle(A, C, D)];
+    expect(relieveCollapsedTriangles(middle, new Set(), 0)).toBeUndefined();
+  });
+
+  // MaplatTin#134: 必須エッジの折れ点が凸包の際でつぶれると、分ける相手の三角形は補助頂点を含む。
+  // 以前は「補助頂点が絡む」として足さなかった（strict_error になった）。分ける辺 A–C の両端は補助頂点では
+  // ないので、輪の辺は分けず、補助頂点を持つ三角形は 1 つ（A, C, D）から 2 つ（X, C, D）・(X, D, A) になるだけ
+  it.each([
+    ["地理面でつぶれた三角形", (t: ReliefTriangle) => t],
+    ["紙面でつぶれた三角形", flip],
+  ] as const)("隣の三角形の残りの頂点が補助頂点でも、同じ置き方で足す（%s）", (_label, orient) => {
+    const band = [triangle(A, B, C), triangle(A, C, { ...D, id: "b3" })].map(orient);
+    const relieved = relieveCollapsedTriangles(band, new Set(), 4)!;
+    expect(relieved.added).toHaveLength(1);
+    expect(relieved.added[0]).toMatchObject({ id: "e4", edge: ["e1", "e2"], anchor: 7 });
+    // 置き場所は、隣が補助頂点でないときと同じ
+    const plain = relieveCollapsedTriangles(mesh.map(orient), new Set(), 4)!;
+    expect(relieved.added[0].paper).toEqual(plain.added[0].paper);
+    expect(relieved.added[0].geo).toEqual(plain.added[0].geo);
+    expect(relieved.triangles).toHaveLength(4);
+    const reference = orient(mesh[1]);
+    for (const t of relieved.triangles) {
+      expect(t.ids).toContain("e4");
+      expect(isCollapsedTriangle(pairs(t.paper))).toBe(false);
+      expect(isCollapsedTriangle(pairs(t.geo))).toBe(false);
+      expect(sign(t.paper)).toBe(sign(reference.paper));
+      expect(sign(t.geo)).toBe(sign(reference.geo));
+      // 補助頂点は、どの三角形にも 1 つまで（補助頂点どうしの辺を作らない）
+      expect(t.ids.filter((id) => String(id).startsWith("b")).length).toBeLessThanOrEqual(1);
+    }
+    expect(relieved.triangles.filter((t) => t.ids.includes("b3"))).toHaveLength(2);
   });
 
   it("つぶれた三角形が無ければ何もしない", () => {

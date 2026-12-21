@@ -25,10 +25,15 @@
 
 `updateTin()` は、三角網を組む手順（`rebuildAll`）が全部済んでから、次の 2 つを順に行います。
 
-1. **手当て**（`relieveCollapsedTriangles`。置き方は `src/collapse-relief.ts`）。`strict` の網に、片方の面でだけつぶれた三角形 T=(A, B, C)（B が A–C の上。つぶれの判定は `isCollapsedTriangle`。向きは厳密、幅は `64 × ε × 座標の大きさ × 広がり`）があれば、A–C を挟んだ隣の三角形 T2=(A, C, D) と合わせて、補完点 X を囲む 4 つの三角形 (X, A, B)・(X, B, C)・(X, C, D)・(X, D, A) に替える。X は、面積のある面では `A + λ(C − A)`（λ は B がつぶれた面で A–C を分ける比）、つぶれた面では `B + s(D − B)`（s は面積のある面での T の面積 ÷（T ＋ T2 の面積））。どちらの面でも X は 4 点の作る形の核の中にあり、4 つの三角形は面積を持ち、向きは T2 と同じ。A–C が必須エッジ・A–C の向こうに三角形が無い・4 点のどれかが補助頂点・T2 もつぶれている・作った三角形がつぶれる、のどれかなら足さない。足した点は `edgeNodes` の末尾（補助頂点の手前）に入り、`supplementPairs` に `kind: "collapsedTriangle"`・`edge: [A, C]`・`anchor: B` で載る。上限は `MAX_COLLAPSE_RELIEFS`（32）点。`supplementPairs: false`・V2・`strict` でない網には足さない。
-2. **最終判定**（`finalizeStrictStatus`）。それでもつぶれた三角形が残る網は、`strict` と報告しない。`strictMode: "strict"` は網をそのままに `strict_error`、`"auto"` は `loose` 指定と同じ手順で組み直す。V2 は変えない。
+1. **手当て**（`relieveCollapsedTriangles`。置き方は `src/collapse-relief.ts`）。`strict` の網に、片方の面でだけつぶれた三角形 T=(A, B, C)（B が A–C の上。つぶれの判定は `isCollapsedTriangle`。向きは厳密、幅は `64 × ε × 座標の大きさ × 広がり`）があれば、A–C を挟んだ隣の三角形 T2=(A, C, D) と合わせて、補完点 X を囲む 4 つの三角形 (X, A, B)・(X, B, C)・(X, C, D)・(X, D, A) に替える。X は、面積のある面では `A + λ(C − A)`（λ は B がつぶれた面で A–C を分ける比）、つぶれた面では `B + s(D − B)`（s は面積のある面での T の面積 ÷（T ＋ T2 の面積））。どちらの面でも X は 4 点の作る形の核の中にあり、4 つの三角形は面積を持ち、向きは T2 と同じ。A–C が必須エッジ・A–C の向こうに三角形が無い・T の頂点のどれかが補助頂点・T2 もつぶれている・作った三角形がつぶれる、のどれかなら足さない（D は補助頂点でもよい。A・C は補助頂点ではないので、輪の辺は分けない。#134）。足した点は `edgeNodes` の末尾（補助頂点の手前）に入り、`supplementPairs` に `kind: "collapsedTriangle"`・`edge: [A, C]`・`anchor: B` で載る。上限は `MAX_COLLAPSE_RELIEFS`（32）点。`supplementPairs: false`・V2・`strict` でない網には足さない。
+2. **輪を広げる手当て**（`retryWithRingClearance`。#133）。補助頂点を含むつぶれた三角形が残るとき（world file 外周を除く）。輪は、地理面でいちばん外の点をちょうど通るまで広げ（`checkAndAdjustVerticesN`）、辺の上の補助頂点は、広げた四隅の多角形の辺の上に置くので、その点と、同じ辺の上の補助頂点は一直線に並ぶ。外周の辺の上なので、補完点では消せない。四隅を広げる比に `1 + RING_CLEARANCE`（1/256）を掛けて（`BoundaryVerticesParams.clearance`。広げない頂点は動かさない）、`rebuildAll` と 1. をやり直す。`strict` で、つぶれた三角形が無い網になったときだけ採り、`boundaryDiagnostics.ringClearance` を `true` にする。ならなければ、余裕を取らない網へ戻す（`strict` 指定は組み直して戻す。`auto` は、そのまま `loose` で組み直す）。つぶれた三角形が残らない入力では走らないので、その出力は変わらない。
+3. **最終判定**（`finalizeStrictStatus`）。それでもつぶれた三角形が残る網は、`strict` と報告しない。`strictMode: "strict"` は網をそのままに `strict_error`、`"auto"` は `loose` 指定と同じ手順で組み直す。V2 は変えない。
 
-組み直しの手順の中で判定しないのは、消せないつぶれのために補完点・輪の手当てが空回りして、出力が変わるためです。局所の編集（`applyEdits`）では、補完点が `edge`・`anchor` として指している中継点を張り替える編集を、全部組み直しへ落とします（補完点の一覧が、消えた頂点を指したままにならないように）。
+組み直しの手順の中で判定しないのは、消せないつぶれのために補完点・輪の手当てが空回りして、出力が変わるためです。
+
+局所の編集（`applyEdits`）の結果にも、同じ最終判定を掛けます（#134）。局所の編集は、新しい三角形を面積の絶対値（2×面積 ≥ 1e-6）で受け入れるので、座標が大きい図では、最終判定の幅の内側でつぶれた三角形が残りえます。編集を当てた網につぶれた三角形があれば（`MeshModel#hasCollapsedTriangles`）、全部組み直しへ落とします（`fallbackReason: "notStrict"`）。両面でほぼ同じ位置にある 2 頂点（距離が、両面とも、辺の長さの 100 万分の 1 以下）を持つ針の三角形は数えません（古い版が保存した compiled の、数 ULP だけ離れた中継点が作る。両面で同じように細く、片方の面だけでつぶれた形ではない。数えると、保存物を戻して編集を続け、保存し直す経路が使えなくなる。全部組み直しの最終判定は、この針も数える）。`refreshBand()` は、差し替えた後の網につぶれが残れば `strict_error` を返し、`collectIncrementalEvidence()` は `badTriangles` に数えます（そのまま保存してよい網ではない）。
+
+補完点の記録の歯止め: 補完点が `edge`・`anchor` として指している中継点を張り替える編集と、消える補完点を、残る補完点が `edge`・`anchor` として指している編集（`removeSupplementsOf`。#134）は、全部組み直しへ落とします（`fallbackReason: "unsupported"`）。編集を当てた後に、指す先の無い記録が残っていれば（`MeshModel#hasDanglingSupplements`）、同じく全部組み直しへ落とします。
 
 ## 境界ノード補完（`calculatePlainVertices`）
 

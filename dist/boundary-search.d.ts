@@ -23,6 +23,11 @@ export interface BoundaryDiagnostics {
      * 手当てをしていなければ項目ごと無い。
      */
     readonly ringRescue?: "thinned" | "corners";
+    /**
+     * 輪の辺が、地理面でいちばん外の点をちょうど通り、つぶれた三角形が残ったので、輪を点の外側へ余裕を取って
+     * 広げた（MaplatTin#133）。広げていなければ項目ごと無い。
+     */
+    readonly ringClearance?: true;
     /** world file 外周を指定した場合の要求方式。 */
     readonly requestedOuterTransform?: "worldFile";
     /** world file 外周を指定した場合に、実際に採用した方式。 */
