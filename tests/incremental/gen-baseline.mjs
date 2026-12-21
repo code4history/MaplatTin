@@ -1,5 +1,6 @@
 // 局所更新を切った状態の updateTin() の出力（compiled の digest）の基準を作る。
-// 基準は #102（80ab9b4）の src で作ったもの。作り直すときは、その commit の src で走らせること。
+// 基準は #102（80ab9b4）の出力に、重なりの解消の凸判定の直し（MaplatTin#96）が入ったもの（その直しの src で
+// 作り直した。変わったのは奈良町の 3 枚・館林城・宇野バスの 2 枚）。作り直すときは、基準にする版の src で走らせること。
 //   node tests/incremental/gen-baseline.mjs > tests/incremental/switch-off-baseline.json
 // 組み直しの局所化（incrementalRebuild。既定で入っている）も、今の src で走らせたときに
 // 今の手順の出力になるよう false で切る（#102 の src ではこの指定は効かない）。

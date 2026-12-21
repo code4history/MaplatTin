@@ -256,15 +256,23 @@ it("奈良町八水文庫図の strict は 50% の余白で world file 外周を
   const compiled = tin.getCompiled();
   expect(compiled).toHaveProperty("outerTransform", "worldFile");
   expect(compiled).toHaveProperty("worldFile", naramachiModel);
-  // strict を壊す補助頂点を外した輪で strict になる（組み直しの局所化の既定。今の手順では strict_error に戻る）。
-  // 外して外周が成立しなくなった時点で諦めるので、三角網を組む試行には上限を置き、遅い退行に気づく
+  // world file の輪のうち、strict を壊す補助頂点を外す手当てで strict になる（MaplatTin#96 の前は、凸な
+  // 四辺形の反転を丸めの誤差で拒み、手当てでも救えず strict_error のままだった）。組み直しの局所化
+  // （incrementalRebuild。既定は入っている）でも同じ輪になる
   expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
-  expect(tin.boundaryDiagnostics).toMatchObject({ ringRescue: "thinned" });
-  expect(compiled.vertices_points).toHaveLength(29);
-  expect((tin as unknown as { attemptTotal: number }).attemptTotal).toBeLessThanOrEqual(22);
+  expect(tin.kinks).toBeUndefined();
+  expect(tin.boundaryDiagnostics!.ringRescue).toBe("thinned");
+  // 外した分だけ輪が減り（36 → 33）、採用した輪の補助頂点が compiled に全部書かれる
+  expect(compiled.vertices_points).toHaveLength(33);
+  const aux = tin
+    .pointsSet!.forw.features.filter((f) => String(f.properties!.target.index).startsWith("b"))
+    .map((f) => f.geometry.coordinates);
+  expect(compiled.vertices_points.map(([forw]) => forw)).toEqual(aux);
+  // 三角網を組む試行は 26（最初の組み立ては 4）。この数で遅い退行に気づく
+  expect((tin as unknown as { attemptTotal: number }).attemptTotal).toBeLessThanOrEqual(26);
 }, REAL_DATA_TIMEOUT_MS * 3);
 
-it("奈良町八水文庫図の strict は、今の手順（incrementalRebuild: false）では strict_error に戻る", () => {
+it("奈良町八水文庫図の strict は、組み直しの局所化を切っても strict になる（試行は増える）", () => {
   const tin = new Tin({
     ...naramachiOptions, strictMode: "strict", outerTransform: "worldFile", worldFile: naramachiModel,
     incrementalRebuild: false
@@ -272,11 +280,13 @@ it("奈良町八水文庫図の strict は、今の手順（incrementalRebuild: 
   tin.updateTin();
   const compiled = tin.getCompiled();
   expect(compiled).toHaveProperty("outerTransform", "worldFile");
-  // strict にならない（#94 と同じ）。補助頂点の手当てを試して救えないので、元の結果に戻る。外して外周が
-  // 成立しなくなった時点で諦めるので、三角網を組む試行は 13（最初の組み立ては 4）。この数で遅い退行に気づく
-  expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
-  expect(compiled.vertices_points).toHaveLength(36);
-  expect((tin as unknown as { attemptTotal: number }).attemptTotal).toBeLessThanOrEqual(16);
+  // 局所化を切っても、strict を壊す補助頂点を外す手当てで strict になり、輪は既定と同じ 33 点になる
+  //（MaplatTin#96）。局所の試行を使えない分だけ試行が増え、この数で遅い退行に気づく
+  expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+  expect(tin.kinks).toBeUndefined();
+  expect(tin.boundaryDiagnostics!.ringRescue).toBe("thinned");
+  expect(compiled.vertices_points).toHaveLength(33);
+  expect((tin as unknown as { attemptTotal: number }).attemptTotal).toBeLessThanOrEqual(35);
 }, REAL_DATA_TIMEOUT_MS * 3);
 
 it("内側の交差は B を降格させず、strict と auto の逆変換規則を保つ", () => {

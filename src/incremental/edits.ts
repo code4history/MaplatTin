@@ -14,7 +14,8 @@
 import type { Position } from "geojson";
 import { incircle, orient2d } from "robust-predicates";
 import { intersectSegments } from "../edgebound/base.ts";
-import { interpolateEdgeNodes } from "../edge-nodes.ts";
+import { interpolateEdgeNodesWith } from "../edge-nodes.ts";
+import { usesLegacyMethod } from "./edge-node-policy.ts";
 import type { BandChange } from "./band.ts";
 import {
   copyPosition,
@@ -338,9 +339,11 @@ function reshape(
       end = at(edge.end);
     const hasNodes = spec.forwNodes.length > 0 || spec.bakwNodes.length > 0;
     const nodes = hasNodes
-      ? interpolateEdgeNodes(
+      ? interpolateEdgeNodesWith(
           [start.forw, ...spec.forwNodes, end.forw],
-          [start.bakw, ...spec.bakwNodes, end.bakw]
+          [start.bakw, ...spec.bakwNodes, end.bakw],
+          // この網が旧方式でしか再現できなければ、局所編集でも同じ方式を使う
+          usesLegacyMethod(model) ? "legacy" : "perPoint"
         ).map(([forw, bakw]): [Position, Position] => [forw, bakw])
       : [];
     // 折れ点があるのに中継点が 1 つも作れない入力は、全部組み直しでも必須エッジにならない。局所では扱わない

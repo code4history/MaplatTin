@@ -347,13 +347,22 @@ export declare class Tin extends Transform {
     private detectStrictKinks;
     /**
      * 点群セットを生成します。
-    * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。
+     * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。
+     *
+     * 中継点の突き合わせは、この網が旧方式でしか再現できない（`restoreMesh` で旧方式だけが一致した）と
+     * 覚えている間は旧方式、それ以外は新方式（既定）を使う。
      */
     generatePointsSet(): {
         forw: Feature<Point>[];
         bakw: Feature<Point>[];
         edges: Edge[];
     };
+    /**
+     * 点群セットを作る本体（方式を受け取る非公開の処理）。
+     * 中継点列と同じ走査で得た `edges`（必須エッジの区間の列）を返す。
+     * `this.edgeNodes` を含め、保存済みの状態を上書きしない（復元の照合が一時的に試す）。
+     */
+    private buildPointsSet;
     /**
      * 入力データの検証と初期データの準備
      */

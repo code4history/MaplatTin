@@ -135,7 +135,6 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
     const rows: string[] = [];
     // 今の手順で strict の地図が、局所の手順でも strict かを確かめた数（0 で素通りしていないか）
     let strictBefore = 0;
-    // 奈良町（bunko）は、今の手順では strict_error で、局所の手順では strict になる
     for (const name of ["1932_nobeoka", "fushimijo_maplat", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"]) {
       const options = mapOptions(name, "strict");
       const world: Options = { ...options, outerTransform: "worldFile", worldFile: fit(options.points!) };
@@ -167,7 +166,6 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
       }
     }
     console.info(`[world file] ${rows.join(" / ")}`);
-    expect(rows.some((row) => row.includes("strict_error・worldFile → strict・worldFile"))).toBe(true);
     expect(strictBefore, "今の手順で strict の地図が 1 つも無く、strict を保つことを確かめていない").toBeGreaterThan(0);
   }, TIMEOUT * 4);
 

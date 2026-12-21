@@ -7,10 +7,10 @@ import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 
 // MaplatTin#100 の第 1 段 a。局所更新は、スイッチ（Options#incremental）で切れる。
 //
-// 1. 切った状態の updateTin() の出力は、#102（80ab9b4）と 1 ビットも違わない。
-//    基準は、#102 の src で作った compiled の digest（switch-off-baseline.json。作り方は gen-baseline.mjs）。
-//    基準が今の手順の出力なので、組み直しの局所化（incrementalRebuild。既定は入っている）も
-//    比較のために false で切って比べる。
+// 1. 切った状態の updateTin() の出力は、基準と 1 ビットも違わない。
+//    基準は、#102（80ab9b4）の出力に、重なりの解消の凸判定の直し（MaplatTin#96）が入った compiled の digest
+//    （switch-off-baseline.json。作り方は gen-baseline.mjs）。基準が今の手順の出力なので、組み直しの局所化
+//    （incrementalRebuild。既定は入っている）も比較のために false で切って比べる。
 // 2. 入れた状態でも、updateTin() の出力は変わらない（第 1 段 a の部品は、三角網を取り込むだけ）。
 // 3. 取り込んだ網を書き出した compiled は、getCompiled() と 1 ビットも違わない（JSON の文字列が一致）。
 
@@ -72,7 +72,7 @@ function expectRoundTrip(options: Options, extra: Partial<Options> = { increment
   return tin;
 }
 
-describe("局所更新のスイッチ: 切った状態の updateTin() は #102 と同じ", () => {
+describe("局所更新のスイッチ: 切った状態の updateTin() は基準と同じ", () => {
   for (const name of MAP_NAMES) {
     for (const mode of MODES) {
       it(`${name} (${mode})`, () => {
