@@ -88,7 +88,12 @@ import {
 } from "./supplement-pairs.ts";
 import type { SearchIndex } from "./searchutils.ts";
 import type { PointsSetBD, VertexPosition } from "./types/tin.ts";
-import { interpolateEdgeNodes, type EdgeNodeItem } from "./edge-nodes.ts";
+import {
+  interpolateEdgeNodesWith,
+  type EdgeNodeItem,
+  type EdgeNodeMatchMode,
+} from "./edge-nodes.ts";
+import { markLegacyMethod, usesLegacyMethod } from "./incremental/edge-node-policy.ts";
 import { edgeBendsProblem, isAcceptablePosition, POSITION_REQUIREMENT } from "./input-limits.ts";
 import { meshFromCompiled, type ImportFailure, type MeshModel } from "./incremental/model.ts";
 import { applyToInputs, applyToMesh, type TinInputs } from "./incremental/apply.ts";
@@ -854,19 +859,30 @@ export class Tin extends Transform {
     // compiled では、この照合が通って角度の照合で落ちた）。位の差を許す幅は、折れ点の間隔で
     // 増える突き合わせのずれを含めて決める必要があり、固定の幅では改ざん検知との両立が難しい
     // ため、ここはビット一致のまま残す
+    // 新方式で全辺を再生成して照合し、中継点の並びが 1 ビットでも違えば（旧版で保存した網など）、
+    // 旧方式で全辺を再生成して同じ完全一致を試す。印（meshOrigin）の有無では分岐しない。
+    // 両方一致なら新方式、旧方式だけ一致なら旧方式（その網への局所編集にも同じ方式を使う）。
+    // どちらも不一致なら `edgeNodes` で断る。入力不一致や網の検査失敗を別方式で救済しない。
     const saved = (this.edgeNodes ?? []) as PointSet[];
-    let segments: Edge[];
+    const matches = (built: { edgeNodes: [Position, Position][]; edges: Edge[] }): Edge[] | undefined => {
+      const generated = built.edgeNodes as PointSet[];
+      const sameNodes = generated.length + this.supplementRecords.length === saved.length &&
+        generated.every((node, i) => node.every((position, k) => position[0] === saved[i][k][0] && position[1] === saved[i][k][1]));
+      return sameNodes ? built.edges : undefined;
+    };
+    let segments: Edge[] | undefined;
+    let legacy = false;
     try {
-      segments = this.generatePointsSet().edges;
+      segments = matches(this.buildPointsSet("perPoint"));
+      if (!segments) {
+        const legacyBuilt = this.buildPointsSet("legacy");
+        segments = matches(legacyBuilt);
+        legacy = segments !== undefined;
+      }
     } catch {
-      this.edgeNodes = saved;
       return fail("inconsistent");
     }
-    const generated = (this.edgeNodes ?? []) as PointSet[];
-    this.edgeNodes = saved;
-    const sameNodes = generated.length + this.supplementRecords.length === saved.length &&
-      generated.every((node, i) => node.every((position, k) => position[0] === saved[i][k][0] && position[1] === saved[i][k][1]));
-    if (!sameNodes) return fail("edgeNodes");
+    if (!segments) return fail("edgeNodes");
     const imported = meshFromCompiled(compiled, segments);
     if (!("model" in imported)) return fail(imported.reason);
     const { model } = imported;
@@ -887,6 +903,8 @@ export class Tin extends Transform {
     if (model.worldFileMismatches() > 0) return fail("inconsistent");
     this.mesh = model;
     this.meshFailure = undefined;
+    // 旧方式でしか一致しなかった網は、同じ方式でしか再現できないので覚えておく
+    if (legacy) markLegacyMethod(model);
     return { ok: true };
   }
 
@@ -1107,12 +1125,32 @@ export class Tin extends Transform {
 
   /**
    * 点群セットを生成します。
-  * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。
+   * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。
+   *
+   * 中継点の突き合わせは、この網が旧方式でしか再現できない（`restoreMesh` で旧方式だけが一致した）と
+   * 覚えている間は旧方式、それ以外は新方式（既定）を使う。
    */
   generatePointsSet(): {
     forw: Feature<Point>[];
     bakw: Feature<Point>[];
     edges: Edge[];
+  } {
+    const built = this.buildPointsSet(usesLegacyMethod(this.mesh) ? "legacy" : "perPoint");
+    if (!this.edges) this.edges = [];
+    this.edgeNodes = built.edgeNodes;
+    return { forw: built.forw, bakw: built.bakw, edges: built.edges };
+  }
+
+  /**
+   * 点群セットを作る本体（方式を受け取る非公開の処理）。
+   * 中継点列と同じ走査で得た `edges`（必須エッジの区間の列）を返す。
+   * `this.edgeNodes` を含め、保存済みの状態を上書きしない（復元の照合が一時的に試す）。
+   */
+  private buildPointsSet(mode: EdgeNodeMatchMode): {
+    forw: Feature<Point>[];
+    bakw: Feature<Point>[];
+    edges: Edge[];
+    edgeNodes: [Position, Position][];
   } {
     const pointsSet: { forw: Feature<Point>[]; bakw: Feature<Point>[] } = {
       forw: [],
@@ -1135,23 +1173,23 @@ export class Tin extends Transform {
 
     // Generate edge nodes
     const edges: Edge[] = [];
+    const edgeNodes: [Position, Position][] = [];
     let edgeNodeIndex = 0;
-    this.edgeNodes = [];
 
-    if (!this.edges) this.edges = [];
+    const allEdges = this.edges ?? [];
 
     // 必須エッジも、突き合わせに入る前に全部を確かめる。端点は GCP の添字で指す。範囲に無い・整数でない
     // 添字、有限でない・絶対値が上限を超える折れ点の座標、上限を超える数の折れ点は、以降の計算に渡さず
     // ここで止める（突き合わせの表を作らせない）
-    for (let i = 0; i < this.edges.length; i++) {
-      assertEdgeIndices(this.edges[i][2], this.points.length, i);
-      assertEdgeBends(this.edges[i], i);
+    for (let i = 0; i < allEdges.length; i++) {
+      assertEdgeIndices(allEdges[i][2], this.points.length, i);
+      assertEdgeBends(allEdges[i], i);
     }
 
-    for (let i = 0; i < this.edges.length; i++) {
-      const edge = this.edges[i][2];
-      const illstNodes = Object.assign([], this.edges[i][0]);
-      const mercNodes = Object.assign([], this.edges[i][1]);
+    for (let i = 0; i < allEdges.length; i++) {
+      const edge = allEdges[i][2];
+      const illstNodes = Object.assign([], allEdges[i][0]);
+      const mercNodes = Object.assign([], allEdges[i][1]);
 
 
       if (illstNodes.length === 0 && mercNodes.length === 0) {
@@ -1166,9 +1204,9 @@ export class Tin extends Transform {
       mercNodes.push(this.points[edge[1]][1]);
 
       // 両面の折れ線を累積長の比で突き合わせて、中継点を作る
-      interpolateEdgeNodes(illstNodes, mercNodes)
+      interpolateEdgeNodesWith(illstNodes, mercNodes, mode)
         .forEach((item: EdgeNodeItem, index: number, arr: EdgeNodeItem[]) => {
-          this.edgeNodes![edgeNodeIndex] = [
+          edgeNodes[edgeNodeIndex] = [
             item[0],
             item[1],
           ];
@@ -1200,6 +1238,7 @@ export class Tin extends Transform {
       forw: pointsSet.forw,
       bakw: pointsSet.bakw,
       edges,
+      edgeNodes,
     };
   }
 

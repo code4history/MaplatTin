@@ -273,6 +273,17 @@ Each element is `[[forwX, forwY], [bakwX, bakwY]]`.
 Since V3 with supplement pairs, the **trailing** entries may be supplement pairs (see below). Readers that only
 use `edgeNodes` and `"eN"` need no change.
 
+The rule that pairs bends of the two planes into intermediate nodes changed with #109: corresponding bends on a
+densely sampled edge used to split into two nodes when rounding nudged their ratios apart, and are now merged
+under a per-point width (capped at 1e-9). The saved list is still a plain array of pairs; only which bends land
+in one pair can differ. Readers (`@maplat/transform`) need no change.
+
+- `Tin#restoreMesh()` regenerates the nodes with both the current and the previous rule and accepts a saved list
+  that matches either exactly, so meshes saved by the previous rule are restored (and locally edited) unchanged.
+- **A mesh saved by the new rule, read by an older version, falls back to a full rebuild if it has such an edge**
+  (the older regeneration no longer matches the saved list). This is not an error: `updateTin()` builds the mesh
+  again from `points` and `edges`.
+
 #### `meshOrigin?: "incremental"` (V3, optional)
 
 When absent, the triangulation is the product of a full build from `points` and `edges` (the normal case).

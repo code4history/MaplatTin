@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import type { Position } from "geojson";
 import {
   edgeNodeMatchTolerance,
@@ -402,5 +403,90 @@ describe("interpolateEdgeNodes: 許容幅内の折れ点が両面に複数ある
     expect(nodes[0][0]).toEqual([0.5 + ulpHalf, 0]);
     expect(nodes[0][1]).toEqual([0.5 + ulpHalf, 0]);
     expect(nodes[0][2]).toBe(0.5 + ulpHalf);
+  });
+});
+
+describe("interpolateEdgeNodes: 折れ点が密な必須エッジ（Issue #109）", () => {
+  const O = 2 ** 24;
+  const U = 2 ** -28;
+
+  it("256 区間の直線と直角の角を、互いの折れ点として保つ（幅を区間数に比例させると角が消える）", () => {
+    // 紙面は 256 区間の直線、地理面は直角の折れ点 1 個。比の差 32U/4096 は旧幅より大きく、
+    // 許容幅をセグメント数に比例させる案（#125）の幅より小さい。旧方式でも新方式でも、
+    // 紙面の内点 255 個＋独立した角の 256 個になる。角を紙面の中央の点に吸い込むと不合格
+    const paper: Position[] = Array.from({ length: 257 }, (_, k) => [O + 16 * k, 0]);
+    const geo: Position[] = [[0, 0], [2048 + 32 * U, 0], [2048 + 32 * U, 2048 - 32 * U]];
+    const nodes = interpolateEdgeNodes(paper, geo);
+    expect(nodes.length).toBe(256);
+    // 地理面の角は独立した中継点として残り、紙面側は補間された位置になる
+    const corner = nodes.find((n) => n[1][0] === 2048 + 32 * U && n[1][1] === 0);
+    expect(corner).toBeDefined();
+    expect(Math.abs(corner![0][0] - (O + 2048 + 32 * U))).toBeLessThanOrEqual(2 ** -20);
+    // 紙面の中央の点は地理面側が補間される（角に吸い込まれない）
+    const middle = nodes.find((n) => n[0][0] === O + 2048);
+    expect(middle).toBeDefined();
+    expect(Math.abs(middle![1][0] - 2048)).toBeLessThanOrEqual(1e-6);
+    expect(middle![1][1]).toBe(0);
+  });
+
+  it("256 区間の直線と直角の角: 両面を入れ替えても角が保たれる", () => {
+    const paper: Position[] = Array.from({ length: 257 }, (_, k) => [O + 16 * k, 0]);
+    const geo: Position[] = [[0, 0], [2048 + 32 * U, 0], [2048 + 32 * U, 2048 - 32 * U]];
+    const nodes = interpolateEdgeNodes(geo, paper);
+    expect(nodes.length).toBe(256);
+    const corner = nodes.find((n) => n[0][0] === 2048 + 32 * U && n[0][1] === 0);
+    expect(corner).toBeDefined();
+  });
+
+  it("256 区間・同数の折れ点でも、片面で 1 点だけ数 ULP ずれた折れ点は相手に吸い込まない", () => {
+    // 両面とも 256 区間（内点 255 個）。地理面の中央の 1 点だけを、辺に沿って k ULP ずらす。
+    // 区間が多いと点ごとの誤差の上界は広がる（中央で 1e-10 程度）が、ずれが座標の丸めで
+    // 説明できない大きさなら、相似の検査で追加照合を見送る。出力は旧方式と同じで、
+    // ずれた点は両面で別々の中継点になる
+    for (const [make, label] of [
+      [(k: number): Position => [16 * k, 0], "直線"],
+      [(k: number): Position => [16 * k, (k % 2) * 12], "ジグザグ"],
+    ] as const) {
+      const paper: Position[] = Array.from({ length: 257 }, (_, k) => make(k));
+      for (const shift of [8, 32]) {
+        const geo: Position[] = paper.map(([x, y], i) => [O + x + (i === 128 ? shift * U : 0), -O - y]);
+        const nodes = interpolateEdgeNodes(paper, geo);
+        expect(nodes, `${label} ${shift} ULP`).toEqual(interpolateEdgeNodes(paper, geo, ULP_TOLERANCE_FACTOR));
+        // 254 組は対応し、ずれた 1 組だけが 2 つの中継点になる
+        expect(nodes.length).toBe(256);
+        const moved = nodes.filter((n) => n[1][0] === O + 16 * 128 + shift * U);
+        expect(moved.length).toBe(1);
+        expect(moved[0][0]).not.toEqual(paper[128]);
+        const original = nodes.filter((n) => n[0][0] === 16 * 128 && n[0][1] === paper[128][1]);
+        expect(original.length).toBe(1);
+        expect(original[0][1][0]).not.toBe(O + 16 * 128 + shift * U);
+      }
+    }
+  });
+
+  it("5 ULP のずれは新方式でも分離したまま（旧保存物の中継点 3 個が復元できる形）", () => {
+    // 5U は座標 1 ULP の 5 倍で、座標の誤差を半 ULP 程度とする誤差モデルの外。旧方式で 3 個、
+    // 許容幅をセグメント数に比例させる案（#125）の幅では 2 個にまとめられてしまう。新方式は
+    // 誤差モデルの外なので分けたままにし、旧方式の復元経路と両立させる
+    const paper: Position[] = [[0, 0], [1024, 0], [2048, 0], [4096, 0]];
+    const geo: Position[] = [[O, 0], [O + 1024, 0], [O + 2048 + 5 * U, 0], [O + 4096, 0]];
+    const nodes = interpolateEdgeNodes(paper, geo);
+    expect(nodes.length).toBe(3);
+    // 1 組目は対応づけられ、2 組目が割れる
+    expect(nodes[0][0]).toEqual([1024, 0]);
+    expect(nodes[0][1]).toEqual([O + 1024, 0]);
+  });
+
+  it("第 3 引数に 4 を明示すると旧方式の比較だけを使う（新方式の追加照合をしない）", () => {
+    // 明示された係数（4 を含む）は試験・計測用の旧方式の固定。Issue #109 の縮小例は
+    // 旧方式では 14 個に割れる
+    const fixture = JSON.parse(
+      readFileSync(`${__dirname}/fixtures/edge-nodes-dense-counterexample.json`, "utf-8"),
+    ) as { a: number[][]; b: number[][]; expected: number };
+    const paper = fixture.a as Position[];
+    const geo = fixture.b as Position[];
+    expect(interpolateEdgeNodes(paper, geo).length).toBe(fixture.expected);
+    expect(interpolateEdgeNodes(paper, geo, 4).length).toBe(fixture.expected + 1);
+    expect(interpolateEdgeNodes(paper, geo, ULP_TOLERANCE_FACTOR).length).toBe(fixture.expected + 1);
   });
 });
