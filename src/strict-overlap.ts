@@ -1,4 +1,5 @@
 import { polygon } from "@turf/turf";
+import { orient2d } from "robust-predicates";
 import type { PropertyTriKey, TinsBD, Tri } from "@maplat/transform";
 import type { Position } from "geojson";
 import { counterTri } from "@maplat/transform";
@@ -82,6 +83,82 @@ function extractVertices(tri: Tri) {
 // フリップ後に新規作成された三角形が forw 縮退になる場合があるため、
 // 新規キーも処理できるよう反復ループを使用する（上限 MAX_FLIP_ITERATIONS 回）。
 const MAX_FLIP_ITERATIONS = 10;
+
+/**
+ * 紙の面で「一直線に並ぶ」とみなす幅の係数（丸めの最小単位の何倍までを 0 とみなすか）。
+ *
+ * 向きの行列式（2×面積）は、各点の座標が丸めの最小単位（ε × 座標の大きさ M）だけ動いても、
+ * 16 × ε × M × L までしか動かない（L は 4 点の広がり）。一直線に並ぶように計算で置いた点（必須エッジの
+ * 中継点・辺の上に足した補完点）のずれも同じ程度なので、余裕を見て 64 倍までを 0 とみなす。
+ * 試験の地図では、重なりの解消が判定した四辺形のうち、一直線に並ぶものの行列式は ε × M × L の 1 倍未満、
+ * それ以外は 100 万倍以上で、間に値は無かった。
+ */
+const COLLINEAR_ULPS = 64;
+
+/**
+ * 紙の面の 4 点の、「一直線に並ぶ」とみなす 2×面積の上限。
+ *
+ * 面積は座標の 2 次の量なので、固定の幅（1e-9 など）では、座標が大きい図（大きな画像・原点から遠い
+ * 範囲）で丸めの誤差に負ける。ここでは、座標の大きさ M（絶対値の最大）と 4 点の広がり L（最初の点
+ * からの距離の最大）の積に比例させる。座標を一律に平行移動しても、何倍にしても、幅が丸めの誤差と
+ * 同じ割合で変わるので、判定は変わらない。
+ */
+function collinearTolerance(points: readonly [number, number][]): number {
+  let magnitude = 0;
+  let spread = 0;
+  for (const [x, y] of points) {
+    magnitude = Math.max(magnitude, Math.abs(x), Math.abs(y));
+    spread = Math.max(spread, Math.hypot(x - points[0][0], y - points[0][1]));
+  }
+  return COLLINEAR_ULPS * Number.EPSILON * magnitude * spread;
+}
+
+/** 3 点の向きの行列式（2×面積・符号つき）。符号は厳密（robust-predicates）。 */
+function signedDoubleArea(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+): number {
+  return orient2d(a[0], a[1], b[0], b[1], c[0], c[1]);
+}
+
+/**
+ * 紙の面で、共有辺 `shared` を、向かいの 2 頂点を結ぶ対角線 `opposite` に入れ替えてよいか。
+ *
+ * 入れ替えた後の 2 つの三角形（`shared[i]`・`opposite[0]`・`opposite[1]`）が、どちらも面積を持ち、
+ * 新しい対角線の両側に分かれるときだけ true（＝ 4 点が、つぶれていない凸な四辺形を作る。または、
+ * 元の三角形の片方がつぶれていて、その頂点が共有辺の途中にある）。
+ *
+ * 次の入れ替えは false にする。どれも、紙の面に面積 0 か裏返しの三角形を作る。
+ * - 共有辺の端点が、新しい対角線の上にある（一直線に並ぶ。丸めの幅の内側を含む）
+ * - 共有辺の 2 端点が、新しい対角線の同じ側にある（凹な四辺形）
+ * - 元の 2 つの三角形が、共有辺の同じ側で重なっている
+ *
+ * 以前は、4 点の凸包の面積と 2 つの三角形の面積の和を、固定の幅 1e-9 で比べていた。座標が大きいと
+ * 丸めの誤差がこの幅を超え、凸な四辺形も拒んでいた（MaplatTin#96）。面積の差は「凸か」と「一直線か」を
+ * 区別できない（どちらも差が 0）ので、向きの符号で直接判定する。
+ */
+export function canFlipOnPaper(
+  shared: readonly [[number, number], [number, number]],
+  opposite: readonly [[number, number], [number, number]],
+): boolean {
+  const tolerance = collinearTolerance([shared[0], shared[1], opposite[0], opposite[1]]);
+  // 新しい対角線から見た、共有辺の 2 端点の側
+  const end0 = signedDoubleArea(opposite[0], opposite[1], shared[0]);
+  const end1 = signedDoubleArea(opposite[0], opposite[1], shared[1]);
+  const splits = (end0 > tolerance && end1 < -tolerance) || (end0 < -tolerance && end1 > tolerance);
+  if (!splits) return false;
+  // 共有辺から見た、向かいの 2 頂点の側（同じ側にはっきり並ぶなら、元の 2 つの三角形が重なっている）
+  const side0 = signedDoubleArea(shared[0], shared[1], opposite[0]);
+  const side1 = signedDoubleArea(shared[0], shared[1], opposite[1]);
+  const overlapping = (side0 > tolerance && side1 > tolerance) || (side0 < -tolerance && side1 < -tolerance);
+  return !overlapping;
+}
+
+/** 紙の面の三角形が、つぶれているか（3 点が一直線に並ぶ。丸めの幅の内側を含む）。 */
+function isCollapsedOnPaper(triangle: [number, number][]): boolean {
+  return Math.abs(signedDoubleArea(triangle[0], triangle[1], triangle[2])) <= collinearTolerance(triangle);
+}
 
 /**
  * bakw 縮退三角形のフリップ事前チェック:
@@ -191,11 +268,20 @@ function checkForwDegenerateFlip(
   return false;
 }
 
+/**
+ * 辺を共有する 2 つの三角形が地理の面（bakw）で重なるとき、紙の面（forw）で対角線を入れ替えてよい
+ * 四辺形なら、対角線を入れ替えて重なりを解消する。必須エッジは入れ替えない。
+ *
+ * @param legacyTolerances V2 用。紙の面の判定（対角線を入れ替えてよいか・三角形がつぶれているか）を、
+ *   従来の固定の幅（面積の差 1e-9・2×面積 1e-6）のままにする。V2 の出力を変えないため
+ * @returns 対角線を 1 本でも入れ替えたら true
+ */
 export function resolveOverlaps(
   tins: TinsBD,
   searchIndex: SearchIndex,
   edges: ConstraintEdges,
   pointIndices?: PointIndices,
+  legacyTolerances?: boolean,
 ): boolean {
   const constraintEdgeKeys = buildConstraintEdgeKeys(edges, pointIndices);
   const processedKeys = new Set<string>();
@@ -269,8 +355,10 @@ export function resolveOverlaps(
       const bakwDegen1 = isDegenerate(triangle1Bakw); // T1 が縮退（bakw）
 
       // forw 側の縮退検出（forw kink の原因）
-      const forwDegen0 = isDegenerate(triangle0Forw); // T0 が縮退（forw）
-      const forwDegen1 = isDegenerate(triangle1Forw); // T1 が縮退（forw）
+      // V3 は、座標の大きさに比例する幅で測る（固定の幅 1e-6 は、座標を何倍かすると判定が変わる）
+      const collapsed = legacyTolerances ? isDegenerate : isCollapsedOnPaper;
+      const forwDegen0 = collapsed(triangle0Forw); // T0 が縮退（forw）
+      const forwDegen1 = collapsed(triangle1Forw); // T1 が縮退（forw）
 
       const degenerateFlipValid = checkBakwDegenerateFlip(
         bakwDegen0,
@@ -310,22 +398,32 @@ export function resolveOverlaps(
         toXY(item!.geom as Position)
       ) as [number, number][];
 
-      const hull = convexHull([
-        ...sharedForwPositions,
-        ...nonSharedForwPositions,
-      ]);
-      const hullArea = polygonArea(hull);
-      const unionArea = triangleArea(
-        sharedForwPositions[0],
-        sharedForwPositions[1],
-        nonSharedForwPositions[0],
-      ) + triangleArea(
-        sharedForwPositions[0],
-        sharedForwPositions[1],
-        nonSharedForwPositions[1],
-      );
-
-      if (!almostEqual(hullArea, unionArea)) {
+      // 紙の面で、対角線を入れ替えてよいか（つぶれていない凸な四辺形か）。
+      // V2（legacyTolerances）は、出力を変えないために、従来の面積の比較（固定の幅 1e-9）のままにする。
+      if (legacyTolerances) {
+        const hull = convexHull([
+          ...sharedForwPositions,
+          ...nonSharedForwPositions,
+        ]);
+        const hullArea = polygonArea(hull);
+        const unionArea = triangleArea(
+          sharedForwPositions[0],
+          sharedForwPositions[1],
+          nonSharedForwPositions[0],
+        ) + triangleArea(
+          sharedForwPositions[0],
+          sharedForwPositions[1],
+          nonSharedForwPositions[1],
+        );
+        if (!almostEqual(hullArea, unionArea)) {
+          continue;
+        }
+      } else if (
+        !canFlipOnPaper(
+          sharedForwPositions as [[number, number], [number, number]],
+          nonSharedForwPositions as [[number, number], [number, number]],
+        )
+      ) {
         continue;
       }
 

@@ -134,12 +134,14 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bu
   }
 );
 
-// 受け入れ条件 4・12: 足さない場合・切り替えで #91 の時点と変わらない
+// 受け入れ条件 4・12: 足さない場合・切り替えで、基準（supplement-pairs-baseline.json）と変わらない。
+// 基準は #91 の時点の出力。V3 の auto・strict のうち、重なりの解消の凸判定の直し（MaplatTin#96）で三角網が
+// 変わる地図（延岡・館林城・奈良町・宇野バス）は、その直しを入れた出力に作り直した。loose・V2 は #91 のまま
 describe("supplementPairs: false と、外れた辺が無い場合", () => {
   const names = [...new Set(Object.keys(baseline.v3).map((key) => key.split(":")[0]))];
   describe.each(names)("%s", (name) => {
     it.each(ALL_MODES)(
-      "strictMode=%s: false なら #91 の getCompiled() と 1 ビットも変わらない",
+      "strictMode=%s: false なら基準の getCompiled() と 1 ビットも変わらない",
       (mode) => {
         const tin = buildFixture(name, mode, { supplementPairs: false });
         expect(tin.supplementPairs).toHaveLength(0);
@@ -151,11 +153,11 @@ describe("supplementPairs: false と、外れた辺が無い場合", () => {
     );
 
     it.each(ALL_MODES)(
-      "strictMode=%s: 補完点が無いなら、既定でも #91 の getCompiled() と一致する",
+      "strictMode=%s: 補完点が無いなら、既定でも基準の getCompiled() と一致する",
       (mode) => {
         const tin = cachedFixture(name, mode);
         if (tin.supplementPairs.length > 0) {
-          // 補完点がある入力は #91 と一致しない。代わりに、補完点が compiled に漏れなく載ることを確かめる（素通りさせない）
+          // 補完点がある入力は基準と一致しない。代わりに、補完点が compiled に漏れなく載ることを確かめる（素通りさせない）
           expect(tin.getCompiled().supplementPairs).toHaveLength(tin.supplementPairs.length);
           return;
         }
@@ -320,7 +322,9 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
     ["tatebayashi_kaei_jokamachi", 616, 39, 1, 0],
     // まとめて組むと strict だが、一部の点だけ効かない入力。その点を外して、もう一度まとめて組む
     ["tatebayashi_castle_akimoto", 773, 96, 3, 1.82e-3],
-    ["tatebayashi_castle_akimoto", 244, 58, 2, 0]
+    ["tatebayashi_castle_akimoto", 244, 58, 2, 0],
+    // MaplatTin#96 の前は、凸な四辺形の反転を丸めの誤差で拒み、手間が上限に届いて諦めていた（食い込み 1.06%）
+    ["tatebayashi_kaei_jokamachi", 38, 70, 2, 0]
   ] as const)(
     "%s（seed %i・%i 点）: 補完点 %i 点を採用し、食い込みが %f 以下（諦めて #91 に戻らない）",
     (name, seed, size, count, intrusionLimit) => {
@@ -337,7 +341,6 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
   );
 
   it.each([
-    ["tatebayashi_kaei_jokamachi", 38, 70],
     ["1932_nobeoka", 579, 44],
     ["tatebayashi_kaei_jokamachi", 83, 35]
   ] as const)(

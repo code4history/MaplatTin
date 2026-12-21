@@ -62,36 +62,40 @@ function build(name: string, strictMode: Options["strictMode"], extra: Partial<O
 const digest = (compiled: unknown) =>
   createHash("sha256").update(JSON.stringify(compiled)).digest("hex").slice(0, 16);
 
-/** 手当てをしない #94 の出力（strict_error・loose のまま）の digest。 */
+/**
+ * 手当てをしない出力（strict_error・loose のまま）の digest。#94 の出力に、重なりの解消の凸判定の直し
+ * （MaplatTin#96）が入ったもの。
+ */
 const BEFORE: Record<string, string> = {
-  "kaisei_hiroshima_jissoku_sub1|strict": "f35098f61a862f75",
-  "kaisei_hiroshima_jissoku_sub1|auto": "27acb2d9389b83c4",
-  "naramachi_yasui_bunko_core|strict": "888d7073db914929",
-  "naramachi_yasui_bunko_core|auto": "6a4819c955cc6ecd"
+  "kaisei_hiroshima_jissoku_sub1|strict": "a82d8567850ed09f",
+  "kaisei_hiroshima_jissoku_sub1|auto": "bb97808cbb6019d9",
+  "naramachi_yasui_bunko_core|strict": "bc730ed7b66114ad",
+  "naramachi_yasui_bunko_core|auto": "9793c89a6a8e914b"
 };
 
 /**
  * 救えた 2 層の出力（compiled の digest）・輪の頂点数・補完点の数・組んだ三角網の試行数の上限。
- * [広島 strict・auto, 奈良町 strict・auto] のとおり。試行数は、最初の組み立ての試行数（広島 5・奈良町 5 前後）の
+ * [広島 strict・auto, 奈良町 strict・auto] のとおり。world file 外周の広島は、手当てなしで strict になる
+ *（36 点の輪のまま。MaplatTin#96 の前は、凸な四辺形の反転を丸めの誤差で拒み、補助頂点を 3 点外していた）。試行数は、最初の組み立ての試行数（広島 5・奈良町 5 前後）の
  * 倍数の上限（探索 4 倍・戻す試行を含めて 8 倍。上限は試行を始める前にだけ見るので、最後の 1 試行の分は超えうる）の中に
  * 収まる。遅い退行は、この上限で気づく。
  */
 const RESCUED: Record<string, { digest: string; ring: number; supplements: number; attempts: number; worldFile: { digest: string; ring: number; outer: string; attempts: number } }> = {
   "kaisei_hiroshima_jissoku_sub1|strict": {
-    digest: "776ac9696ec63388", ring: 29, supplements: 2, attempts: 30,
-    worldFile: { digest: "bd6484f82be9a783", ring: 33, outer: "worldFile", attempts: 12 }
+    digest: "776ac9696ec63388", ring: 29, supplements: 2, attempts: 24,
+    worldFile: { digest: "b6ec7805e3030345", ring: 36, outer: "worldFile", attempts: 6 }
   },
   "kaisei_hiroshima_jissoku_sub1|auto": {
-    digest: "e1f484b56938bfd7", ring: 29, supplements: 2, attempts: 30,
-    worldFile: { digest: "d3f35a1d08ad74ba", ring: 33, outer: "worldFile", attempts: 12 }
+    digest: "e1f484b56938bfd7", ring: 29, supplements: 2, attempts: 24,
+    worldFile: { digest: "fbbac247a94973e8", ring: 36, outer: "worldFile", attempts: 6 }
   },
   "naramachi_yasui_bunko_core|strict": {
-    digest: "472986d0f4d9ac79", ring: 29, supplements: 6, attempts: 25,
-    worldFile: { digest: "47cccc1b99b36161", ring: 29, outer: "extrapolate", attempts: 26 }
+    digest: "c4b5bb414874db3f", ring: 31, supplements: 6, attempts: 18,
+    worldFile: { digest: "d0581139a33a233e", ring: 31, outer: "extrapolate", attempts: 19 }
   },
   "naramachi_yasui_bunko_core|auto": {
-    digest: "4232662ba90afa3c", ring: 29, supplements: 6, attempts: 25,
-    worldFile: { digest: "af078cd9fe97b6fa", ring: 29, outer: "extrapolate", attempts: 26 }
+    digest: "59ae0536c2f24a8a", ring: 31, supplements: 6, attempts: 18,
+    worldFile: { digest: "d21d7aa955d793be", ring: 31, outer: "extrapolate", attempts: 19 }
   }
 };
 
@@ -178,9 +182,9 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
   });
 
   it(
-    "手当てでも strict にならない入力（uno_bus）は、36 区分の結果にそのまま戻る（#94 と同じ出力）",
+    "手当てでも strict にならない入力（uno_bus）は、36 区分の結果にそのまま戻る（手当てをしない出力と同じ）",
     () => {
-      const expected = { strict: "254d22379ccc1d95", auto: "d62e1c57c25186de" } as const;
+      const expected = { strict: "bc747cf6f8935f20", auto: "e7ce81f7f9c47c56" } as const;
       for (const mode of [Tin.MODE_STRICT, Tin.MODE_AUTO] as const) {
         const tin = new Tin(fixtureOptions("uno_bus_gtfs_error", mode));
         tin.updateTin();
@@ -261,7 +265,7 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
   }
 
   it(
-    "手当ての組み立てが例外を投げたときは、元の結果（#94 と同じ出力）に戻る",
+    "手当ての組み立てが例外を投げたときは、元の結果（手当てをしない出力）に戻る",
     () => {
       const proto = Tin.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
       const original = proto.buildWithSupplements;
@@ -332,23 +336,22 @@ describe("world file 外周（B）でも strict にする", () => {
   describe.each([Tin.MODE_STRICT, Tin.MODE_AUTO] as const)("広島 strictMode=%s", (mode) => {
     const worldFile = fitWorldFile(load("kaisei_hiroshima_jissoku_sub1").gcps as PointSet[]);
     const tin = build("kaisei_hiroshima_jissoku_sub1", mode, { outerTransform: "worldFile", worldFile });
-    // 手当てをしない（loose）の、36 区分の輪
-    const loose = build("kaisei_hiroshima_jissoku_sub1", "loose", { outerTransform: "worldFile", worldFile });
 
-    it("B のまま strict になり、補助頂点を外した輪が compiled に全部書かれる", () => {
+    // 補助頂点を外す手当てが B の輪に効く実データは、tests/world-file-outer.test.ts の奈良町八水文庫図
+    it("B のまま、手当てなしで strict になり、採用した輪が compiled に全部書かれる", () => {
       expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
       expect(tin.kinks).toBeUndefined();
-      expect(tin.boundaryDiagnostics).toMatchObject({ outerTransform: "worldFile", ringRescue: "thinned" });
+      expect(orientationFlips(tin)).toBe(0);
+      expect(tin.boundaryDiagnostics).toMatchObject({ outerTransform: "worldFile" });
+      expect(tin.boundaryDiagnostics!.ringRescue).toBeUndefined();
       const compiled = tin.getCompiled();
       expect(compiled).toHaveProperty("outerTransform", "worldFile");
-      expect(compiled.vertices_points.length).toBeLessThan(36);
       const aux = tin
         .pointsSet!.forw.features.filter((f) => String(f.properties!.target.index).startsWith("b"))
         .map((f) => f.geometry.coordinates);
       expect(compiled.vertices_points.map(([forw]) => forw)).toEqual(aux);
       const expected = RESCUED[`kaisei_hiroshima_jissoku_sub1|${mode}`].worldFile;
       expect(compiled.vertices_points).toHaveLength(expected.ring);
-      expect(compiled.vertices_points.length).toBeLessThan(loose.getCompiled().vertices_points.length);
       expect(digest(compiled)).toBe(expected.digest);
       expect(attemptsOf(tin)).toBeLessThanOrEqual(expected.attempts);
     });

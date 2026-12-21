@@ -224,11 +224,13 @@ describe("points on constrained edges map onto the corresponding segment", { tim
 // 副層は凸包の辺を固定した分、同じ群（必須エッジの中継点）の三角形を解消する反転が減り、禁止制約の
 // 残数が増える（6→18）。そのとき地図面に現れる面積ほぼ 0 の三角形の数を固定する
 // （凸包の辺を制約にする前は forw・bakw とも 0）。
+// strict・auto の地図面は 0（MaplatTin#96 の前は 1。重なりの解消が、反転すると地図面に面積 0 の三角形が
+// できる四辺形も反転していた）。
 
 describe("延岡の副層の面積がほぼ 0 の三角形", { timeout: REAL_DATA_TIMEOUT_MS }, () => {
   it.each([
-    ["strict", [1, 2]],
-    ["auto", [1, 0]],
+    ["strict", [0, 2]],
+    ["auto", [0, 0]],
     ["loose", [3, 0]]
   ] as const)("%s: forw・bakw は %j 個", (mode, expected) => {
     expect(sliverCounts(buildNobeokaSub(mode))).toEqual(expected);
@@ -259,6 +261,9 @@ describe("resolveOverlaps constraint protection", () => {
    * 共有辺 (index "0", "e0") を持つ重なり合う三角形ペア。
    * pointsSet 内の配列位置は 0/1/2/3 で、位置 2 の頂点 index が "e0"。
    * 制約エッジは配列位置で [0, 2] と与えられる。
+   *
+   * 地図面（forw）では、2 つの三角形が共有辺の両側にあり、凸な四辺形を作る（三角網として正しい形）。
+   * 地理面（bakw）では、共有辺の同じ側で重なる。
    */
   function buildOverlappingPair() {
     const triPairA = createTriPair(
@@ -278,7 +283,7 @@ describe("resolveOverlaps constraint protection", () => {
       [
         [0, 0],
         [2, 0],
-        [2, 2],
+        [2, -2],
       ],
       [
         [0, 0],
