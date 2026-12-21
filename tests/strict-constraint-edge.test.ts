@@ -227,8 +227,8 @@ describe("points on constrained edges map onto the corresponding segment", { tim
 
 describe("延岡の副層の面積がほぼ 0 の三角形", { timeout: REAL_DATA_TIMEOUT_MS }, () => {
   it.each([
-    ["strict", [1, 2]],
-    ["auto", [1, 0]],
+    ["strict", [0, 2]],
+    ["auto", [0, 0]],
     ["loose", [3, 0]]
   ] as const)("%s: forw・bakw は %j 個", (mode, expected) => {
     expect(sliverCounts(buildNobeokaSub(mode))).toEqual(expected);

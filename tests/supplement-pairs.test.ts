@@ -134,12 +134,12 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bu
   }
 );
 
-// 受け入れ条件 4・12: 足さない場合・切り替えで #91 の時点と変わらない
+// 受け入れ条件 4・12: 足さない場合・切り替えで基準と変わらない
 describe("supplementPairs: false と、外れた辺が無い場合", () => {
   const names = [...new Set(Object.keys(baseline.v3).map((key) => key.split(":")[0]))];
   describe.each(names)("%s", (name) => {
     it.each(ALL_MODES)(
-      "strictMode=%s: false なら #91 の getCompiled() と 1 ビットも変わらない",
+      "strictMode=%s: false なら基準の getCompiled() と一致する",
       (mode) => {
         const tin = buildFixture(name, mode, { supplementPairs: false });
         expect(tin.supplementPairs).toHaveLength(0);
@@ -151,11 +151,11 @@ describe("supplementPairs: false と、外れた辺が無い場合", () => {
     );
 
     it.each(ALL_MODES)(
-      "strictMode=%s: 補完点が無いなら、既定でも #91 の getCompiled() と一致する",
+      "strictMode=%s: 補完点が無いなら、既定でも基準の getCompiled() と一致する",
       (mode) => {
         const tin = cachedFixture(name, mode);
         if (tin.supplementPairs.length > 0) {
-          // 補完点がある入力は #91 と一致しない。代わりに、補完点が compiled に漏れなく載ることを確かめる（素通りさせない）
+          // 補完点がある入力は基準と一致しない。代わりに、補完点が compiled に漏れなく載ることを確かめる（素通りさせない）
           expect(tin.getCompiled().supplementPairs).toHaveLength(tin.supplementPairs.length);
           return;
         }
@@ -320,9 +320,9 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
     ["tatebayashi_kaei_jokamachi", 616, 39, 1, 0],
     // まとめて組むと strict だが、一部の点だけ効かない入力。その点を外して、もう一度まとめて組む
     ["tatebayashi_castle_akimoto", 773, 96, 3, 1.82e-3],
-    ["tatebayashi_castle_akimoto", 244, 58, 2, 0]
+    ["tatebayashi_kaei_jokamachi", 38, 70, 2, 0]
   ] as const)(
-    "%s（seed %i・%i 点）: 補完点 %i 点を採用し、食い込みが %f 以下（諦めて #91 に戻らない）",
+    "%s（seed %i・%i 点）: 補完点 %i 点を採用し、食い込みが %f 以下",
     (name, seed, size, count, intrusionLimit) => {
       const tin = build(name, seed, size);
       const without = build(name, seed, size, { supplementPairs: false });
@@ -337,7 +337,7 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
   );
 
   it.each([
-    ["tatebayashi_kaei_jokamachi", 38, 70],
+    ["tatebayashi_castle_akimoto", 244, 58],
     ["1932_nobeoka", 579, 44],
     ["tatebayashi_kaei_jokamachi", 83, 35]
   ] as const)(

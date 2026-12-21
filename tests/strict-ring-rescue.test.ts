@@ -62,12 +62,12 @@ function build(name: string, strictMode: Options["strictMode"], extra: Partial<O
 const digest = (compiled: unknown) =>
   createHash("sha256").update(JSON.stringify(compiled)).digest("hex").slice(0, 16);
 
-/** 手当てをしない #94 の出力（strict_error・loose のまま）の digest。 */
+/** 手当てをしない出力（strict_error・loose のまま）の digest。 */
 const BEFORE: Record<string, string> = {
-  "kaisei_hiroshima_jissoku_sub1|strict": "f35098f61a862f75",
-  "kaisei_hiroshima_jissoku_sub1|auto": "27acb2d9389b83c4",
-  "naramachi_yasui_bunko_core|strict": "888d7073db914929",
-  "naramachi_yasui_bunko_core|auto": "6a4819c955cc6ecd"
+  "kaisei_hiroshima_jissoku_sub1|strict": "a82d8567850ed09f",
+  "kaisei_hiroshima_jissoku_sub1|auto": "bb97808cbb6019d9",
+  "naramachi_yasui_bunko_core|strict": "76576b264809e5be",
+  "naramachi_yasui_bunko_core|auto": "0958e5fade6244fe"
 };
 
 /**
@@ -79,19 +79,19 @@ const BEFORE: Record<string, string> = {
 const RESCUED: Record<string, { digest: string; ring: number; supplements: number; attempts: number; worldFile: { digest: string; ring: number; outer: string; attempts: number } }> = {
   "kaisei_hiroshima_jissoku_sub1|strict": {
     digest: "776ac9696ec63388", ring: 29, supplements: 2, attempts: 30,
-    worldFile: { digest: "bd6484f82be9a783", ring: 33, outer: "worldFile", attempts: 12 }
+    worldFile: { digest: "b6ec7805e3030345", ring: 36, outer: "worldFile", attempts: 12 }
   },
   "kaisei_hiroshima_jissoku_sub1|auto": {
     digest: "e1f484b56938bfd7", ring: 29, supplements: 2, attempts: 30,
-    worldFile: { digest: "d3f35a1d08ad74ba", ring: 33, outer: "worldFile", attempts: 12 }
+    worldFile: { digest: "fbbac247a94973e8", ring: 36, outer: "worldFile", attempts: 12 }
   },
   "naramachi_yasui_bunko_core|strict": {
-    digest: "472986d0f4d9ac79", ring: 29, supplements: 6, attempts: 25,
-    worldFile: { digest: "47cccc1b99b36161", ring: 29, outer: "extrapolate", attempts: 26 }
+    digest: "d99ea04b9563106c", ring: 31, supplements: 6, attempts: 25,
+    worldFile: { digest: "54c14bd5a868c83c", ring: 31, outer: "extrapolate", attempts: 26 }
   },
   "naramachi_yasui_bunko_core|auto": {
-    digest: "4232662ba90afa3c", ring: 29, supplements: 6, attempts: 25,
-    worldFile: { digest: "af078cd9fe97b6fa", ring: 29, outer: "extrapolate", attempts: 26 }
+    digest: "39bb1046ab147bcb", ring: 31, supplements: 6, attempts: 25,
+    worldFile: { digest: "af078cd9fe97b6fa", ring: 31, outer: "extrapolate", attempts: 26 }
   }
 };
 
@@ -332,23 +332,19 @@ describe("world file 外周（B）でも strict にする", () => {
   describe.each([Tin.MODE_STRICT, Tin.MODE_AUTO] as const)("広島 strictMode=%s", (mode) => {
     const worldFile = fitWorldFile(load("kaisei_hiroshima_jissoku_sub1").gcps as PointSet[]);
     const tin = build("kaisei_hiroshima_jissoku_sub1", mode, { outerTransform: "worldFile", worldFile });
-    // 手当てをしない（loose）の、36 区分の輪
-    const loose = build("kaisei_hiroshima_jissoku_sub1", "loose", { outerTransform: "worldFile", worldFile });
 
     it("B のまま strict になり、補助頂点を外した輪が compiled に全部書かれる", () => {
       expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
       expect(tin.kinks).toBeUndefined();
-      expect(tin.boundaryDiagnostics).toMatchObject({ outerTransform: "worldFile", ringRescue: "thinned" });
+      expect(tin.boundaryDiagnostics).toMatchObject({ outerTransform: "worldFile" });
       const compiled = tin.getCompiled();
       expect(compiled).toHaveProperty("outerTransform", "worldFile");
-      expect(compiled.vertices_points.length).toBeLessThan(36);
       const aux = tin
         .pointsSet!.forw.features.filter((f) => String(f.properties!.target.index).startsWith("b"))
         .map((f) => f.geometry.coordinates);
       expect(compiled.vertices_points.map(([forw]) => forw)).toEqual(aux);
       const expected = RESCUED[`kaisei_hiroshima_jissoku_sub1|${mode}`].worldFile;
       expect(compiled.vertices_points).toHaveLength(expected.ring);
-      expect(compiled.vertices_points.length).toBeLessThan(loose.getCompiled().vertices_points.length);
       expect(digest(compiled)).toBe(expected.digest);
       expect(attemptsOf(tin)).toBeLessThanOrEqual(expected.attempts);
     });

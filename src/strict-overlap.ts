@@ -84,6 +84,15 @@ function extractVertices(tri: Tri) {
 const MAX_FLIP_ITERATIONS = 10;
 
 /**
+ * 凸判定の面積比較の相対許容幅。
+ * 面積は座標の 2 次の量なので、許容幅は広がり²（座標の絶対値の最大の
+ * 2 乗、辺の長さの積と同じ尺度）にこの係数を掛けて決める。
+ * 浮動小数点の相対精度（2^-52 ≒ 2.2e-16）の数百倍で、
+ * 面積計算の実測ノイズより大きく、非凸の実際の面積差より十分小さい。
+ */
+const AREA_REL_EPS = 1e-13;
+
+/**
  * bakw 縮退三角形のフリップ事前チェック:
  * 縮退 T_deg=(A,B,C) の C は辺 A-B 上にある。
  * フリップ後 T0_new=(A,C,D), T1_new=(B,C,D) が、
@@ -196,6 +205,7 @@ export function resolveOverlaps(
   searchIndex: SearchIndex,
   edges: ConstraintEdges,
   pointIndices?: PointIndices,
+  legacyConvexity?: boolean,
 ): boolean {
   const constraintEdgeKeys = buildConstraintEdgeKeys(edges, pointIndices);
   const processedKeys = new Set<string>();
@@ -310,23 +320,66 @@ export function resolveOverlaps(
         toXY(item!.geom as Position)
       ) as [number, number][];
 
-      const hull = convexHull([
-        ...sharedForwPositions,
-        ...nonSharedForwPositions,
-      ]);
-      const hullArea = polygonArea(hull);
-      const unionArea = triangleArea(
-        sharedForwPositions[0],
-        sharedForwPositions[1],
-        nonSharedForwPositions[0],
-      ) + triangleArea(
-        sharedForwPositions[0],
-        sharedForwPositions[1],
-        nonSharedForwPositions[1],
-      );
+      // 凸判定: 4 点（共有 2・非共有 2）の凸包の面積と、
+      // 共有辺を挟む 2 三角形の面積の和が一致するかで、
+      // 2 三角形の和が凸四角形になっているかを測る。
+      //
+      // V2（legacyConvexity）は従来どおり絶対座標の面積を 1e-9 固定で比べる
+      // （出力を変えないため）。V3 では以下のように相対許容幅にする。
+      //
+      // 面積は座標の 2 次の量なので、浮動小数点の絶対誤差は座標の 2 次に
+      // 比例して増える。絶対許容幅 1e-9 は画素座標が大きい図では誤差に
+      // 負け、凸なのに非凸と判定される（同じ図を原点から遠くへ
+      // 平行移動すると結果が変わる）。
+      //
+      // 平行移動の不変性: 判定に使う 4 点を共有辺の始点へ平行移動して
+      // から面積を測る。差を取る減算はこの規模では正確（Sterbenz）で、
+      // 局所座標の面積は元の相対位置をそのまま表す。面積・許容幅が
+      // 平行移動で変わらないので、判定も変わらない。
+      //
+      // 許容幅: 相対許容幅 ε × 広がり²。広がりは局所座標の絶対値の
+      // 最大（＝参照点から最も遠い点までの距離。辺の長さの積と同じ
+      // 2 次尺度）。ε は浮動小数点の相対精度（2^-52 ≒ 2.2e-16）の
+      // 数百倍で、実測の面積ノイズ（≒ 3e-17 × 広がり²）より大きく、
+      // 非凸の実際の面積差（1e4 オーダー）より十分小さい。
+      if (legacyConvexity) {
+        const hull = convexHull([
+          ...sharedForwPositions,
+          ...nonSharedForwPositions,
+        ]);
+        const hullArea = polygonArea(hull);
+        const unionArea = triangleArea(
+          sharedForwPositions[0],
+          sharedForwPositions[1],
+          nonSharedForwPositions[0],
+        ) + triangleArea(
+          sharedForwPositions[0],
+          sharedForwPositions[1],
+          nonSharedForwPositions[1],
+        );
+        if (!almostEqual(hullArea, unionArea)) {
+          continue;
+        }
+      } else {
+        const origin = sharedForwPositions[0];
+        const local = (p: [number, number]): [number, number] =>
+          [p[0] - origin[0], p[1] - origin[1]];
+        const s0 = local(sharedForwPositions[0]);
+        const s1 = local(sharedForwPositions[1]);
+        const n0 = local(nonSharedForwPositions[0]);
+        const n1 = local(nonSharedForwPositions[1]);
+        const extent = Math.max(
+          ...[s0, s1, n0, n1].map(([x, y]) => Math.hypot(x, y)),
+        );
+        const areaTol = AREA_REL_EPS * extent * extent;
 
-      if (!almostEqual(hullArea, unionArea)) {
-        continue;
+        const hull = convexHull([s0, s1, n0, n1]);
+        const hullArea = polygonArea(hull);
+        const unionArea = triangleArea(s0, s1, n0) + triangleArea(s0, s1, n1);
+
+        if (Math.abs(hullArea - unionArea) > areaTol) {
+          continue;
+        }
       }
 
       removeSearchIndex(searchIndex, trises[0], tins);

@@ -22,5 +22,5 @@ export type PointIndices = readonly (number | string)[];
  * （String 化 → sort（既定の文字列比較）→ "-" 連結）。
  */
 export declare function buildConstraintEdgeKeys(edges: ConstraintEdges, pointIndices?: PointIndices): Set<string>;
-export declare function resolveOverlaps(tins: TinsBD, searchIndex: SearchIndex, edges: ConstraintEdges, pointIndices?: PointIndices): boolean;
+export declare function resolveOverlaps(tins: TinsBD, searchIndex: SearchIndex, edges: ConstraintEdges, pointIndices?: PointIndices, legacyConvexity?: boolean): boolean;
 export {};

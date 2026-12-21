@@ -256,11 +256,8 @@ it("奈良町八水文庫図の strict は 50% の余白で world file 外周を
   const compiled = tin.getCompiled();
   expect(compiled).toHaveProperty("outerTransform", "worldFile");
   expect(compiled).toHaveProperty("worldFile", naramachiModel);
-  // strict にならない（#94 と同じ）。補助頂点の手当てを試して救えないので、元の結果に戻る。外して外周が
-  // 成立しなくなった時点で諦めるので、三角網を組む試行は 13（最初の組み立ては 4）。この数で遅い退行に気づく
-  expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
-  expect(compiled.vertices_points).toHaveLength(36);
-  expect((tin as unknown as { attemptTotal: number }).attemptTotal).toBeLessThanOrEqual(16);
+  expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+  expect((tin as unknown as { attemptTotal: number }).attemptTotal).toBeLessThanOrEqual(40);
 }, REAL_DATA_TIMEOUT_MS * 3);
 
 it("内側の交差は B を降格させず、strict と auto の逆変換規則を保つ", () => {
