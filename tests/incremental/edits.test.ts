@@ -349,7 +349,11 @@ describe("T3: 判定基準の突き合わせ", () => {
   }, TIMEOUT);
 
   it("奈良町の採用済みの網の、面積が閾値未満の三角形は ok（S1 に面積の閾値を入れない）", () => {
-    const model = build("naramachi_yasui_bunko_core");
+    // 面積が閾値未満の三角形は、必須エッジの中継点と対応点が地理面で一直線に並ぶ所の 1 つ（MaplatTin#131）。
+    // 既定では補完点を足して消すので、この試験は補完点を切った網（つぶれた三角形が残る網）で確かめる
+    const tin = new Tin({ ...mapOptions("naramachi_yasui_bunko_core", "strict"), incremental: true, supplementPairs: false });
+    tin.updateTin();
+    const model = tin.incrementalMesh!;
     const { mesh } = model;
     let thin = 0;
     for (const [a, b, c] of mesh.triangles.values()) {

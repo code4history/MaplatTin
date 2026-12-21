@@ -40,34 +40,34 @@
     "triangles": 960
   },
   "naramachi_yasui_bunko|strict": {
-    "digest": "a5f587ed604531b6",
-    "status": "strict_error",
-    "triangles": 3940
+    "digest": "eab3da223457225d",
+    "status": "strict",
+    "triangles": 3942
   },
   "naramachi_yasui_bunko|auto": {
-    "digest": "76bd0771221fda73",
-    "status": "strict_error",
-    "triangles": 3940
+    "digest": "1df39beb64ccd1bb",
+    "status": "strict",
+    "triangles": 3942
   },
   "naramachi_yasui_bunko_core|strict": {
-    "digest": "c9fe3f45d923d108",
-    "status": "strict_error",
-    "triangles": 4289
+    "digest": "7592170ffee1b62e",
+    "status": "strict",
+    "triangles": 4291
   },
   "naramachi_yasui_bunko_core|auto": {
-    "digest": "a8b904dd70b88a47",
-    "status": "strict_error",
-    "triangles": 4289
+    "digest": "a70967157b3e2f08",
+    "status": "strict",
+    "triangles": 4291
   },
   "naramachi_yasui_revised|strict": {
-    "digest": "a5f587ed604531b6",
-    "status": "strict_error",
-    "triangles": 3940
+    "digest": "eab3da223457225d",
+    "status": "strict",
+    "triangles": 3942
   },
   "naramachi_yasui_revised|auto": {
-    "digest": "76bd0771221fda73",
-    "status": "strict_error",
-    "triangles": 3940
+    "digest": "1df39beb64ccd1bb",
+    "status": "strict",
+    "triangles": 3942
   },
   "tatebayashi_castle_akimoto|strict": {
     "digest": "5d091ecb676f3c2c",

@@ -146,10 +146,7 @@ function buildFromDataset(dataset: BuildDataset): Compiled {
   expect(built.yaxisMode).toEqual(ref.yaxisMode ?? built.yaxisMode);
   expect(built.vertexMode).toEqual(ref.vertexMode);
   expect(built.strictMode).toEqual(ref.strictMode);
-  // MaplatTin#131: つぶれた三角形が残る奈良町の V3 は、作り直すと strict_error を報告する（保存済みの参照は strict）
-  expect(built.strict_status).toEqual(
-    !dataset.useV2 && dataset.key.startsWith("naramachi_") ? "strict_error" : ref.strict_status,
-  );
+  expect(built.strict_status).toEqual(ref.strict_status);
   expect(built.version).toEqual(ref.version);
   expect(loaded.version).toEqual(ref.version);
 

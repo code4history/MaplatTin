@@ -294,8 +294,9 @@ describe("実データ: 紙の面の座標を変えても、同じ三角網に�
     ["1932_nobeoka", 4, ["+100,000", "+1,000,000", "×1000", "×1/1024"]],
     ["kaisei_hiroshima_jissoku_sub1", 2, ["+100,000", "+1,000,000", "×1000", "×1/1024"]],
     ["tatebayashi_castle_akimoto", 4, ["+100,000", "×1000"]],
-    // 必須エッジがある地図（中継点が、エッジの上に一直線に並ぶ）
-    ["naramachi_yasui_bunko", 5, ["+100,000", "×1000"]]
+    // 必須エッジがある地図（中継点が、エッジの上に一直線に並ぶ）。補完点は、凸包の辺の 5 点と、
+    // つぶれた三角形の手当ての 1 点（MaplatTin#131。座標を変えても同じ所に足される）
+    ["naramachi_yasui_bunko", 6, ["+100,000", "×1000"]]
   ] as const)("%s（補完点 %i 点）", (name, supplements, labels) => {
     const build = (change?: Change) => {
       const tin = new Tin(changedOptions(name, change));
@@ -312,11 +313,10 @@ describe("実データ: 紙の面の座標を変えても、同じ三角網に�
     };
 
     it(
-      "元の座標: strict の判定を保ち、補完点の数が合い、紙の面の食い込みが 0.01% 以下",
+      "元の座標: strict で、補完点の数が合い、紙の面の食い込みが 0.01% 以下",
       () => {
         const { shape, intrusion } = original();
-        // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error を報告する
-        expect(shape.status).toBe(name === "naramachi_yasui_bunko" ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
+        expect(shape.status).toBe(Tin.STATUS_STRICT);
         expect(shape.orientationFlips).toBe(0);
         expect(shape.supplementEdges).toHaveLength(supplements);
         expect(intrusion).toBeLessThanOrEqual(1e-4);

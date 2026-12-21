@@ -60,9 +60,9 @@ type StrictMode    = "strict" | "auto" | "loose";
 // Supplement pair record (see "Supplement pairs"): the coordinates are edgeNodes[node]
 type SupplementPairRecord = {
   node: number;                       // position in edgeNodes (referenced as "e{node}")
-  kind: "hullEdge";                   // why it was added (only hull edges so far)
-  edge: [number | string, number | string]; // the hull edge it was added to (GCP index, or "eN")
-  anchor?: number | string;           // the most-dented point that decided its place (omitted if none)
+  kind: "hullEdge" | "collapsedTriangle"; // why it was added (a hull edge, or a collapsed triangle)
+  edge: [number | string, number | string]; // the edge it was added to (GCP index, or "eN")
+  anchor?: number | string;           // the point that decided its place (omitted if none)
 };
 
 // Constrained edge: [forw intermediate points, bakw intermediate points, [startIdx, endIdx]]
@@ -306,7 +306,12 @@ readers, never an input).
 
 - The coordinates live only in `edgeNodes[node]`; triangles reference them as `"e{node}"` in `tins_points`. The
   supplement pairs are the last `supplementPairs.length` entries of `edgeNodes`, in `node` order.
-- `kind` is `"hullEdge"`, `edge` the hull edge A–B it was added to, `anchor` the most-dented point.
+- With `kind: "hullEdge"`, `edge` is the hull edge A–B it was added to and `anchor` the most-dented point.
+- With `kind: "collapsedTriangle"` (MaplatTin #131), the point was added to remove a triangle whose three points
+  are collinear on one plane (a collapsed triangle). `edge` is the edge A–C the point splits (the longest side of
+  the collapsed triangle) and `anchor` the point B that lay on A–C on the collapsed plane. The point sits on A–C on
+  the plane where the triangle has area, and between B and the opposite vertex on the collapsed plane; it is a
+  vertex of four triangles. Readers need not branch on `kind` (skip kinds they do not know).
 - The field is omitted when there is none (maps without a dropped hull edge are unchanged from before).
   `@maplat/transform` ignores it and reads the pairs through `edgeNodes`, so no reader change or format version
   bump is needed (`version` stays 3.00001). V2 never has it.

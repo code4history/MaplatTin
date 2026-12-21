@@ -56,9 +56,9 @@ type StrictMode    = "strict" | "auto" | "loose";
 // 補完点の記録（「補完点」の節）: 座標は edgeNodes[node]
 type SupplementPairRecord = {
   node: number;                       // edgeNodes の位置（"e{node}" で参照）
-  kind: "hullEdge";                   // 足した理由（今は凸包の辺だけ）
-  edge: [number | string, number | string]; // 足した先の凸包の辺の両端（GCP の添字、または "eN"）
-  anchor?: number | string;           // 置き場所を決めた、いちばん凹んだ点（無ければ省く）
+  kind: "hullEdge" | "collapsedTriangle"; // 足した理由（凸包の辺・つぶれた三角形）
+  edge: [number | string, number | string]; // 足した先の辺の両端（GCP の添字、または "eN"）
+  anchor?: number | string;           // 置き場所を決めた点（無ければ省く）
 };
 
 // 拘束辺: [forw中間点列, bakw中間点列, [始点インデックス, 終点インデックス]]
@@ -297,7 +297,11 @@ GCP から作り直す（保存した一覧は読み手のための写しで、�
 
 - 座標は `edgeNodes[node]` に 1 か所だけ持ち、三角形からは `tins_points` の `"e{node}"` で指す。補完点は
   `edgeNodes` の最後の `supplementPairs.length` 件で、`node` の順に並ぶ。
-- `kind` は `"hullEdge"`、`edge` は足した先の凸包の辺 A–B、`anchor` は置き場所を決めた、いちばん凹んだ点。
+- `kind` が `"hullEdge"` のとき、`edge` は足した先の凸包の辺 A–B、`anchor` は置き場所を決めた、いちばん凹んだ点。
+- `kind` が `"collapsedTriangle"`（MaplatTin #131）のとき、片方の面で 3 点が一直線に並ぶ（つぶれた）三角形を
+  消すために足した点。`edge` は補完点で分けた辺（つぶれた三角形のいちばん長い辺）A–C、`anchor` はつぶれた面で
+  A–C の上に載っていた点 B。補完点は、面積のある面では A–C の上、つぶれた面では B と向かいの頂点の間にあり、
+  4 つの三角形の頂点になる。読み手は `kind` で分岐しなくてよい（知らない `kind` は、そのまま読み飛ばす）。
 - 無いときは項目ごと省く（外れた凸包の辺が無い地図は、従来と同じ）。`@maplat/transform` は読まず、
   `edgeNodes` 経由で補完点を読むので、読み手の変更も版（`version` は 3.00001 のまま）の更新も要らない。V2 には無い。
 - 補完点を `"a0"` のような新しい添字にしない: Transform の `indexesToTri` は、数・`"c"`・`"bN"`・`"eN"` 以外の

@@ -63,8 +63,7 @@ describe("restoreMesh: 保存した compiled から、局所更新の網を戻�
       expect(JSON.stringify(tin.getCompiled())).toBe(text);
       expect(JSON.stringify(tin.incrementalMesh!.toCompiled())).toBe(text);
       expect(tin.meshOrigin).toBeUndefined();
-      // MaplatTin#131: 地理面につぶれた三角形が残る奈良町は、strict_error を報告する
-      expect(tin.strict_status).toBe(label.includes("奈良町") ? "strict_error" : "strict");
+      expect(tin.strict_status).toBe("strict");
       // 中継点と補完点を見分けている
       const model = tin.incrementalMesh!;
       expect(model.supplements.length).toBe(source.supplementPairs.length);

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import { orient2d } from "robust-predicates";
 import type { Tri } from "@maplat/transform";
+import { Transform } from "@maplat/transform";
 import { Tin, type Options } from "../src/index.ts";
 import { isCollapsedTriangle } from "../src/strict-overlap.ts";
+import { reliefEdgeKey, relieveCollapsedTriangles, type ReliefTriangle } from "../src/collapse-relief.ts";
 import { REAL_DATA_TIMEOUT_MS } from "./timeouts.ts";
 
 // MaplatTin#131: 地理面でつぶれた三角形（3 点が一直線）が残る網を strict と報告していた。
@@ -17,6 +19,10 @@ import { REAL_DATA_TIMEOUT_MS } from "./timeouts.ts";
 // 三角形 e908|e907|953 が、地理面で最長辺 35.7 m に対し高さ 3e-10 m までつぶれる（紙面の面積は 201 px²）。
 // 同じ地図の 1002 点の版（tests/maps/naramachi_yasui_bunko_core.json）でも、同じ場所の
 // 983|e1054|e1053 が残る。入力は正当（地理面でまっすぐな道が、紙面では曲がっている）。
+//
+// 手当て（src/collapse-relief.ts）: つぶれた三角形と、いちばん長い辺を挟んだ隣の三角形を、補完点 1 点を囲む
+// 4 つの三角形に替える。奈良町は strict のまま通り、補完点の周りでも往復が 1 対 1 になる。
+// 手当てできない形（補助頂点の帯のつぶれなど）と、補完点を切った指定では、strict と報告しない。
 
 const read = (path: string) => JSON.parse(fs.readFileSync(`${__dirname}/${path}`, "utf-8"));
 
@@ -33,80 +39,237 @@ function collapsedTriangles(tin: Tin): string[] {
   return out;
 }
 
-describe("MaplatTin#131: つぶれた三角形が残る網を strict と報告しない", () => {
-  it(
-    "naramachi_yasui_revised_v3（972 点・Issue #131 の再現）: strict なら両面につぶれた三角形が無い",
-    async () => {
-      const c = read("compiled/naramachi_yasui_revised_v3.json");
-      const tin = new Tin({
-        points: c.points,
-        edges: c.edges,
-        wh: c.wh,
-        strictMode: c.strictMode,
-        vertexMode: c.vertexMode,
-        yaxisMode: c.yaxisMode,
-        useV2Algorithm: false,
-      } as Options);
-      await tin.updateTinAsync();
-      const collapsed = collapsedTriangles(tin);
-      if (tin.strict_status === Tin.STATUS_STRICT) {
-        expect(collapsed).toEqual([]);
-      } else {
-        // つぶれが残るなら strict と報告しない（strict_error か loose）
-        expect(tin.strict_status).not.toBe(Tin.STATUS_STRICT);
+type Built = { tin: Tin; collapsed: string[] };
+
+function buildRevised(extra: Partial<Options> = {}): Built {
+  const c = read("compiled/naramachi_yasui_revised_v3.json");
+  const tin = new Tin({
+    points: c.points,
+    edges: c.edges,
+    wh: c.wh,
+    strictMode: c.strictMode,
+    vertexMode: c.vertexMode,
+    yaxisMode: c.yaxisMode,
+    useV2Algorithm: false,
+    ...extra,
+  } as Options);
+  tin.updateTin();
+  return { tin, collapsed: collapsedTriangles(tin) };
+}
+
+function buildCore(extra: Partial<Options> = {}): Built {
+  const m = read("maps/naramachi_yasui_bunko_core.json");
+  const tin = new Tin({
+    wh: [m.width, m.height],
+    strictMode: m.strictMode,
+    vertexMode: m.vertexMode,
+    yaxisMode: m.yaxisMode,
+    useV2Algorithm: false,
+    ...extra,
+  } as Options);
+  tin.setPoints(m.gcps);
+  tin.setEdges(m.edges);
+  tin.updateTin();
+  return { tin, collapsed: collapsedTriangles(tin) };
+}
+
+/** 補完点の周りの格子で、紙 → 地理 → 紙の往復のずれの最大（px）。compiled を Transform で読み直して測る。 */
+function roundTripAround(tin: Tin): number {
+  const reader = new Transform();
+  reader.setCompiled(JSON.parse(JSON.stringify(tin.getCompiled())));
+  let worst = 0;
+  for (const { forw } of tin.supplementPairs.filter(({ kind }) => kind === "collapsedTriangle")) {
+    for (let dx = -60; dx <= 60; dx += 4) {
+      for (let dy = -60; dy <= 60; dy += 4) {
+        const paper = [forw[0] + dx, forw[1] + dy];
+        const geo = reader.transform(paper, false) as number[];
+        const back = reader.transform(geo, true) as number[];
+        worst = Math.max(worst, Math.hypot(back[0] - paper[0], back[1] - paper[1]));
       }
+    }
+  }
+  return worst;
+}
+
+describe("MaplatTin#131: つぶれた三角形を補完点で消し、strict のまま通す", () => {
+  it.each([
+    ["naramachi_yasui_revised_v3（972 点・Issue #131 の再現）", buildRevised, ["e907", "e908"], 953],
+    ["naramachi_yasui_bunko_core（1002 点）", buildCore, ["e1053", "e1054"], 983],
+  ] as const)(
+    "%s: strict で、両面につぶれた三角形が無く、補完点の周りでも往復が 1 対 1",
+    (_label, build, edge, anchor) => {
+      const { tin, collapsed } = build();
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.kinks).toBeUndefined();
+      expect(collapsed).toEqual([]);
+      // 足した補完点は 1 点だけ。分けた辺は、つぶれた三角形のいちばん長い辺。載っていた点は対応点
+      const reliefs = tin.supplementPairs.filter(({ kind }) => kind === "collapsedTriangle");
+      expect(reliefs).toHaveLength(1);
+      expect([...reliefs[0].edge].map(String).sort()).toEqual([...edge]);
+      expect(reliefs[0].anchor).toBe(anchor);
+      // edgeNodes の末尾にあり、三角形 4 つの頂点になっている
+      const compiled = tin.getCompiled();
+      expect(reliefs[0].node).toBe(compiled.edgeNodes!.length - 1);
+      const id = `e${reliefs[0].node}`;
+      expect(compiled.tins_points[0].filter((triangle) => triangle.includes(id))).toHaveLength(4);
+      // 手当ての前は、つぶれた線の上で辺の線形補間から最大 9.9 px 外れていた（Issue #131）
+      expect(roundTripAround(tin)).toBeLessThan(1e-6);
     },
     REAL_DATA_TIMEOUT_MS * 3,
   );
 
   it(
-    "naramachi_yasui_bunko_core（1002 点）: strict なら両面につぶれた三角形が無い",
-    async () => {
-      const m = read("maps/naramachi_yasui_bunko_core.json");
-      const tin = new Tin({
-        wh: [m.width, m.height],
-        strictMode: m.strictMode,
-        vertexMode: m.vertexMode,
-        yaxisMode: m.yaxisMode,
-        useV2Algorithm: false,
-      } as Options);
-      tin.setPoints(m.gcps);
-      tin.setEdges(m.edges);
-      await tin.updateTinAsync();
-      const collapsed = collapsedTriangles(tin);
-      if (tin.strict_status === Tin.STATUS_STRICT) {
-        expect(collapsed).toEqual([]);
-      } else {
-        expect(tin.strict_status).not.toBe(Tin.STATUS_STRICT);
-      }
+    "組み直しの局所化を切っても（incrementalRebuild: false）、同じ補完点が足されて strict になる",
+    () => {
+      const on = buildCore();
+      const off = buildCore({ incrementalRebuild: false });
+      expect(off.tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(off.collapsed).toEqual([]);
+      const reliefOf = ({ tin }: Built) => tin.supplementPairs.filter(({ kind }) => kind === "collapsedTriangle");
+      expect(reliefOf(off)).toEqual(reliefOf(on));
     },
     REAL_DATA_TIMEOUT_MS * 3,
   );
 
   it(
-    "同じ入力の incrementalRebuild: false でも、strict なら両面につぶれた三角形が無い",
-    async () => {
-      const m = read("maps/naramachi_yasui_bunko_core.json");
-      const tin = new Tin({
-        wh: [m.width, m.height],
-        strictMode: m.strictMode,
-        vertexMode: m.vertexMode,
-        yaxisMode: m.yaxisMode,
-        useV2Algorithm: false,
-        incrementalRebuild: false,
-      } as Options);
-      tin.setPoints(m.gcps);
-      tin.setEdges(m.edges);
-      await tin.updateTinAsync();
-      const collapsed = collapsedTriangles(tin);
-      if (tin.strict_status === Tin.STATUS_STRICT) {
-        expect(collapsed).toEqual([]);
-      } else {
-        expect(tin.strict_status).not.toBe(Tin.STATUS_STRICT);
-      }
+    "局所更新のスイッチ（incremental）を入れても、補完点つきの網を取り込める",
+    () => {
+      const { tin } = buildRevised({ incremental: true });
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.incrementalFailure).toBeUndefined();
+      const model = tin.incrementalMesh!;
+      expect(model.mesh.isStrict()).toBe(true);
+      expect(model.supplementPairs().filter(({ kind }) => kind === "collapsedTriangle")).toHaveLength(1);
     },
     REAL_DATA_TIMEOUT_MS * 3,
   );
+
+  it(
+    "補完点が指す中継点を張り替える編集（載っていた対応点を動かす）は、全部組み直しへ落ち、補完点の一覧が壊れない",
+    () => {
+      const { tin } = buildRevised({ incremental: true });
+      const [forw, bakw] = tin.points[953];
+      // 紙の面だけ 1 px 動かす（地理面の一直線は変わらないので、組み直した網にも同じ手当てが要る）
+      const patch = tin.applyEdits([{ type: "movePoint", id: 953, forw: [forw[0] + 1, forw[1]], bakw }]);
+      expect(patch).toMatchObject({ mode: "full", fallbackReason: "unsupported", strict_status: "strict" });
+      expect(collapsedTriangles(tin)).toEqual([]);
+      expect(tin.getCompiled().supplementPairs).toHaveLength(tin.supplementPairs.length);
+      const reliefs = tin.supplementPairs.filter(({ kind }) => kind === "collapsedTriangle");
+      expect(reliefs).toHaveLength(1);
+      expect(reliefs[0].anchor).toBe(953);
+      expect(reliefs[0].edge.every((index) => typeof index === "string" && /^e\d+$/.test(index))).toBe(true);
+    },
+    REAL_DATA_TIMEOUT_MS * 3,
+  );
+
+  it(
+    "補完点を切る指定（supplementPairs: false）では手当てをせず、strict 指定は strict_error、auto は loose",
+    () => {
+      const strict = buildRevised({ supplementPairs: false });
+      expect(strict.tin.strict_status).toBe(Tin.STATUS_ERROR);
+      // 交差は無い（つぶれた三角形が理由）。三角網は、つぶれた三角形を持ったまま
+      expect(strict.tin.kinks).toBeUndefined();
+      // 地理面（bakw の三角網の座標）でつぶれている
+      expect(strict.collapsed).toEqual(["bakw:e908|e907|953"]);
+      expect(strict.tin.supplementPairs).toEqual([]);
+      const reader = new Transform();
+      reader.setCompiled(JSON.parse(JSON.stringify(strict.tin.getCompiled())));
+      expect(() => reader.transform(strict.tin.points[0][1], true)).toThrow(/Backward transform is not allowed/);
+
+      const auto = buildRevised({ supplementPairs: false, strictMode: Tin.MODE_AUTO });
+      expect(auto.tin.strict_status).toBe(Tin.STATUS_LOOSE);
+      const [forw, bakw] = auto.tin.points[0];
+      const back = auto.tin.transform(bakw, true) as number[];
+      expect(Math.hypot(back[0] - forw[0], back[1] - forw[1])).toBeLessThan(1e-6);
+    },
+    REAL_DATA_TIMEOUT_MS * 3,
+  );
+
+  it(
+    "V2 は出力凍結のまま（補完点を足さず、strict の報告も変えない）",
+    () => {
+      const { tin } = buildRevised({ useV2Algorithm: true });
+      expect(tin.strict_status).toBe(read("compiled/naramachi_yasui_revised_v2.json").strict_status);
+      expect(tin.supplementPairs).toEqual([]);
+    },
+    REAL_DATA_TIMEOUT_MS * 3,
+  );
+});
+
+describe("relieveCollapsedTriangles: 置き方と、足せない形", () => {
+  // Issue #131 の形を小さくしたもの。地理面で A・B・C が一直線（B は A–C の 1/4 の位置）、紙面では B が外へ出る。
+  // 隣の三角形の頂点 D は、紙面で B・C の延長の上にある（対角線を B–D に入れ替えると、紙面でつぶれる）
+  const A = { id: "e1", paper: [0, 0], geo: [0, 0] };
+  const B = { id: 7, paper: [2, -2], geo: [2, 0] };
+  const C = { id: "e2", paper: [6, 0], geo: [8, 0] };
+  const D = { id: "e3", paper: [10, 2], geo: [9, 6] };
+  type Corner = { id: number | string; paper: number[]; geo: number[] };
+  const triangle = (p: Corner, q: Corner, r: Corner): ReliefTriangle => ({
+    ids: [p.id, q.id, r.id],
+    paper: [p.paper, q.paper, r.paper],
+    geo: [p.geo, q.geo, r.geo],
+  });
+  const flip = (t: ReliefTriangle): ReliefTriangle => ({ ids: t.ids, paper: t.geo, geo: t.paper });
+  const mesh = [triangle(A, B, C), triangle(A, C, D)];
+  const pairs = (t: number[][]) => t.map(([x, y]) => [x, y] as [number, number]);
+  const sign = (t: number[][]) => Math.sign(orient2d(t[0][0], t[0][1], t[1][0], t[1][1], t[2][0], t[2][1]));
+
+  it("地理面でつぶれた三角形: 補完点 1 点で、4 つの三角形に替える", () => {
+    const relieved = relieveCollapsedTriangles(mesh, new Set(), 12)!;
+    expect(relieved.added).toHaveLength(1);
+    const [point] = relieved.added;
+    expect(point.id).toBe("e12");
+    expect(point.edge).toEqual(["e1", "e2"]);
+    expect(point.anchor).toBe(7);
+    // 紙面: A–C の上の、B が地理面で A–C を分ける比（1/4）の位置
+    expect(point.paper[0]).toBeCloseTo(1.5, 12);
+    expect(point.paper[1]).toBeCloseTo(0, 12);
+    // 地理面: B から D へ、紙面での面積の割合（T ÷ (T ＋ T2) = 6 ÷ 12）だけ進んだ位置
+    expect(point.geo[0]).toBeCloseTo(5.5, 12);
+    expect(point.geo[1]).toBeCloseTo(3, 12);
+    expect(relieved.triangles).toHaveLength(4);
+    for (const t of relieved.triangles) {
+      expect(t.ids).toContain("e12");
+      expect(isCollapsedTriangle(pairs(t.paper))).toBe(false);
+      expect(isCollapsedTriangle(pairs(t.geo))).toBe(false);
+      // 向きは、両面とも隣の三角形 T2 と同じ
+      expect(sign(t.paper)).toBe(sign(mesh[1].paper));
+      expect(sign(t.geo)).toBe(sign(mesh[1].geo));
+    }
+  });
+
+  it("紙面でつぶれた三角形にも、同じ置き方で足す（面を入れ替えた形）", () => {
+    const relieved = relieveCollapsedTriangles(mesh.map(flip), new Set(), 0)!;
+    expect(relieved.added).toHaveLength(1);
+    expect(relieved.added[0].geo[0]).toBeCloseTo(1.5, 12);
+    expect(relieved.added[0].paper[0]).toBeCloseTo(5.5, 12);
+    expect(relieved.triangles.every((t) => !isCollapsedTriangle(pairs(t.paper)))).toBe(true);
+  });
+
+  it("座標を一律に平行移動・拡大しても、同じ所に足す", () => {
+    const moved = (t: ReliefTriangle): ReliefTriangle => ({
+      ids: t.ids,
+      paper: t.paper.map(([x, y]) => [x * 1000 + 1e5, y * 1000 + 1e5]) as ReliefTriangle["paper"],
+      geo: t.geo.map(([x, y]) => [x * 10 + 1.5e7, y * 10 + 4e6]) as ReliefTriangle["geo"],
+    });
+    const relieved = relieveCollapsedTriangles(mesh.map(moved), new Set(), 0)!;
+    expect(relieved.added[0].paper[0]).toBeCloseTo(1.5 * 1000 + 1e5, 6);
+    expect(relieved.added[0].geo[0]).toBeCloseTo(5.5 * 10 + 1.5e7, 6);
+    expect(relieved.added[0].geo[1]).toBeCloseTo(3 * 10 + 4e6, 6);
+  });
+
+  it("足せない形では何もしない（分ける辺が必須エッジ・辺の向こうに三角形が無い・補助頂点が絡む）", () => {
+    expect(relieveCollapsedTriangles(mesh, new Set([reliefEdgeKey("e1", "e2")]), 0)).toBeUndefined();
+    expect(relieveCollapsedTriangles([mesh[0]], new Set(), 0)).toBeUndefined();
+    const band = [triangle(A, B, C), triangle(A, C, { ...D, id: "b3" })];
+    expect(relieveCollapsedTriangles(band, new Set(), 0)).toBeUndefined();
+    const outer = [triangle({ ...A, id: "b0" }, B, { ...C, id: "b1" }), triangle({ ...A, id: "b0" }, { ...C, id: "b1" }, D)];
+    expect(relieveCollapsedTriangles(outer, new Set(), 0)).toBeUndefined();
+  });
+
+  it("つぶれた三角形が無ければ何もしない", () => {
+    expect(relieveCollapsedTriangles([triangle(A, C, D)], new Set(), 0)).toBeUndefined();
+  });
 });
 
 describe("isCollapsedTriangle: つぶれの判定は座標の大きさに依らない", () => {
