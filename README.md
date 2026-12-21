@@ -147,8 +147,8 @@ independently in the map and geographic planes. Its type is `BoundaryDiagnostics
 | Field | Meaning |
 |---|---|
 | `margin` | Fraction of the GCP bounding box width or height added on each side. |
-| `boundaryTriangleFlips` | Sum, over the triangulation built in the map plane and the one built independently in the geographic plane, of the triangles containing an auxiliary vertex that reverse orientation between the planes or have zero area. In `strict` mode the geographic triangulation actually used is copied from the map plane, so this search-time count can differ from the flips of the final mesh. |
-| `remainingForbiddenTriangles` | Number of triangles that still consist entirely of vertices from one group after flipping edges. A group contains all auxiliary vertices or the endpoints and intermediate vertices of one constrained edge. |
+| `boundaryTriangleFlips` | Sum, over the triangulation built in the map plane and the one built independently in the geographic plane, of the triangles containing an auxiliary vertex that reverse orientation between the planes or have zero area. In `strict` mode the geographic triangulation actually used is copied from the map plane, so this search-time count can differ from the flips of the final mesh. When a local attempt of `incrementalRebuild` (on by default) is adopted (`tin.rebuildDiagnostics.adoptedLocal`), it is instead the number of such triangles in the adopted mesh itself. |
+| `remainingForbiddenTriangles` | Number of triangles that still consist entirely of vertices from one group after flipping edges. A group contains all auxiliary vertices or the endpoints and intermediate vertices of one constrained edge. When a local attempt of `incrementalRebuild` is adopted, it is counted on the adopted mesh. |
 | `requestedOuterTransform` | `"worldFile"` when a world file boundary was requested. |
 | `outerTransform` | The method selected for a world file request, `"worldFile"` or `"extrapolate"`. |
 | `fallbackReason` | `"boundaryFlips"` when no world file candidate passed and Tin rebuilt with extrapolation. |
@@ -207,19 +207,20 @@ the reported diagnostics come from the extrapolation search.
 `getCompiled()` omits these diagnostics. The property is `undefined` for V2
 and after loading a compiled TIN.
 
-### Incremental updates (off by default)
+### Incremental updates (`incremental` and `incrementalBand` off by default)
 
 Editing one GCP normally rebuilds the whole triangulation in `updateTin()`. The incremental
 update (MaplatTin #100) replaces only the part of the mesh an edit affects, while keeping the
 `strict` guarantee: a replacement is accepted only if every new triangle keeps the same
-orientation on both planes. It is meant for editors (MaplatEditor); **every switch is off by
-default and nothing changes unless you turn one on.**
+orientation on both planes. It is meant for editors (MaplatEditor); **`incremental` and
+`incrementalBand` are off by default and change nothing unless you turn them on
+(`incrementalRebuild` is on by default; pass `false` to turn it off).**
 
 | Option (`new Tin({...})`) | Default | What it turns on |
 | --- | --- | --- |
 | `incremental` | `false` | After `updateTin()`, keeps the adopted mesh (`tin.incrementalMesh`) so that `applyEdits()` can apply interior edits locally. Without it, `applyEdits()` always rebuilds. |
 | `incrementalBand` | `false` | `applyEdits()` also applies edits that touch the band (auxiliary vertices and centroid) locally, by replacing the band afterwards. Needs `incremental`. Also required by `refreshBand()`. |
-| `incrementalRebuild` | `false` | Inside `updateTin()`, replaces the rebuild loops (dropping hull edges, supplement pairs, thinning the ring) with local band replacements. Much faster on large maps; the result is strict whenever the current procedure's is, but the triangle set can differ. Independent of the other two. |
+| `incrementalRebuild` | `true` | On by default. Inside `updateTin()`, replaces the rebuild loops (dropping hull edges, supplement pairs, thinning the ring) with local band replacements. Much faster on large maps; the result is strict whenever the current procedure's is, but the triangle set can differ. Pass `false` to turn it off and keep the current procedure. Independent of the other two. |
 
 ```ts
 const tin = new Tin({ points, edges, wh, incremental: true, incrementalBand: true });

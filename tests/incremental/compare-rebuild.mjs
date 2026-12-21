@@ -39,7 +39,8 @@ const gridDiff = (a, b) => {
 const out = {};
 for (const name of names) {
   for (const mode of MODES) {
-    const off = build(name, mode, {});
+    // 「今」は今の手順（組み直しの繰り返し）。incrementalRebuild は既定で入っているので false で切る
+    const off = build(name, mode, { incrementalRebuild: false });
     if (json) {
       out[`${name}|${mode}`] = {
         status: off.tin.strict_status,

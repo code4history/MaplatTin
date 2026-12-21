@@ -8,7 +8,7 @@ import { MAP_NAMES, MODES, digest, mapOptions } from "./fixtures.ts";
 import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 
 // MaplatTin#100 の第 1 段 b: updateTin() の中の組み直しの繰り返し（#88 凸包の辺を外す・#94 補完点を足す・
-// #99 補助頂点を外す）を、網への局所の操作に置き換える（スイッチ incrementalRebuild。既定は切）。
+// #99 補助頂点を外す）を、網への局所の操作に置き換える（スイッチ incrementalRebuild。既定は入っていて、false で切れる）。
 //
 // 受け入れ: 全部の実地図で、strict・食い込み・変換の精度が、今と同じかそれ以上。
 // 基準（今の手順の食い込み）は rebuild-baseline.json（作り方は compare-rebuild.mjs --json）。
@@ -96,17 +96,20 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
     try {
       // 宇野バスは、どの試行も strict にならない地図。局所の判定を偽ると、strict でない網を採ろうとする
       for (const mode of MODES) {
-        const options = mapOptions("uno_bus_gtfs_error", mode);
-        IncrementalMesh.prototype.isStrict = original;
-        const off = new Tin(options);
-        off.updateTin();
-        IncrementalMesh.prototype.isStrict = () => true;
-        const on = new Tin({ ...options, incrementalRebuild: true });
-        on.updateTin();
-        // 丸ごと組み直したことが、診断で見える（組み直しの中では、局所の試行をしない）
-        expect(on.rebuildDiagnostics, mode).toMatchObject({ fellBack: true, localAttempts: 0, adoptedLocal: false });
-        expect(digest(on.getCompiled()), mode).toBe(digest(off.getCompiled()));
-        expect(on.strict_status, mode).toBe(off.strict_status);
+        // 既定（incrementalRebuild を渡さない）でも、明示して入れても、戻りが効くことを固定する
+        for (const extra of [{}, { incrementalRebuild: true }] as Partial<Options>[]) {
+          const options = mapOptions("uno_bus_gtfs_error", mode);
+          IncrementalMesh.prototype.isStrict = original;
+          const off = new Tin({ ...options, incrementalRebuild: false });
+          off.updateTin();
+          IncrementalMesh.prototype.isStrict = () => true;
+          const on = new Tin({ ...options, ...extra });
+          on.updateTin();
+          // 丸ごと組み直したことが、診断で見える（組み直しの中では、局所の試行をしない）
+          expect(on.rebuildDiagnostics, mode).toMatchObject({ fellBack: true, localAttempts: 0, adoptedLocal: false });
+          expect(digest(on.getCompiled()), mode).toBe(digest(off.getCompiled()));
+          expect(on.strict_status, mode).toBe(off.strict_status);
+        }
       }
     } finally {
       IncrementalMesh.prototype.isStrict = original;
@@ -135,7 +138,7 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
     for (const name of ["1932_nobeoka", "fushimijo_maplat", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"]) {
       const options = mapOptions(name, "strict");
       const world: Options = { ...options, outerTransform: "worldFile", worldFile: fit(options.points!) };
-      const off = new Tin(world);
+      const off = new Tin({ ...world, incrementalRebuild: false });
       off.updateTin();
       const on = new Tin({ ...world, incrementalRebuild: true });
       on.updateTin();
@@ -169,7 +172,7 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
   it("loose 指定・V2 は、切ったときと同じ", () => {
     for (const extra of [{ strictMode: "loose" as const }, { useV2Algorithm: true }]) {
       const options = { ...mapOptions("kaisei_hiroshima_jissoku_sub1", "strict"), ...extra };
-      const off = new Tin(options);
+      const off = new Tin({ ...options, incrementalRebuild: false });
       off.updateTin();
       const on = new Tin({ ...options, incrementalRebuild: true });
       on.updateTin();
@@ -187,7 +190,7 @@ describe("incrementalRebuild: 全部の実地図で、strict・食い込み・GC
       return { tin, ms: performance.now() - start };
     };
     const on = time({ incrementalRebuild: true });
-    const off = time({});
+    const off = time({ incrementalRebuild: false });
     console.info(
       `[第 1 段 b] 奈良町の updateTin(): 今 ${off.ms.toFixed(0)} ms（試行 ${(off.tin as unknown as { attemptTotal: number }).attemptTotal}）` +
         ` → ${on.ms.toFixed(0)} ms（${JSON.stringify(on.tin.rebuildDiagnostics)}）`

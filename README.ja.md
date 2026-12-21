@@ -180,8 +180,8 @@ V3 の余白を小さい順に試し、実際に使う三角網で、補助頂�
 | 項目 | 意味 |
 |---|---|
 | `margin` | GCP の外接矩形の幅・高さに対し、各辺に加えた余白の割合。 |
-| `boundaryTriangleFlips` | 地図面で作った三角網と、地理面で独立に作った三角網のそれぞれで、補助頂点を含む三角形のうち面の間で向きが反転するか面積が 0 になるものを数えた合計。`strict` では実際に使う地理面の三角網を地図面から写して作るので、探索の時点のこの値と、出来上がった三角網の反転の数は一致しないことがある。 |
-| `remainingForbiddenTriangles` | 辺反転の後も同じ群の点だけでできている三角形の数。群は補助頂点の全体、または 1 本の必須エッジの端点と中継点。 |
+| `boundaryTriangleFlips` | 地図面で作った三角網と、地理面で独立に作った三角網のそれぞれで、補助頂点を含む三角形のうち面の間で向きが反転するか面積が 0 になるものを数えた合計。`strict` では実際に使う地理面の三角網を地図面から写して作るので、探索の時点のこの値と、出来上がった三角網の反転の数は一致しないことがある。`incrementalRebuild`（既定で入っている）の局所の試行を採ったとき（`tin.rebuildDiagnostics.adoptedLocal`）は、採用した三角網そのものの中で数えた値になる。 |
+| `remainingForbiddenTriangles` | 辺反転の後も同じ群の点だけでできている三角形の数。群は補助頂点の全体、または 1 本の必須エッジの端点と中継点。`incrementalRebuild` の局所の試行を採ったときは、採用した三角網で数えた値。 |
 | `requestedOuterTransform` | world file 外周を指定したときの `"worldFile"`。 |
 | `outerTransform` | world file 外周を指定したときに実際に採用した `"worldFile"` または `"extrapolate"`。 |
 | `fallbackReason` | world file 外周が成立せず扇形で作り直したときの `"boundaryFlips"`。 |
@@ -194,18 +194,18 @@ world file 外周を指定して扇形に切り替わった場合は、作り直
 `getCompiled()` は診断を出力しません。V2 と、compiled を読み込んだ直後のプロパティは
 `undefined` です。
 
-### 局所更新（既定は切）
+### 局所更新（`incremental` と `incrementalBand` は既定で切）
 
 対応点を 1 つ編集すると、通常は `updateTin()` が三角網の全部を組み直します。局所更新（MaplatTin #100）は、
 編集が影響する範囲だけを差し替えます。`strict` の保証は保ったままです（新しい三角形が全部、両面で同じ向きに
-なる差し替えだけを採ります）。編集ツール（MaplatEditor）向けの機能で、**スイッチはどれも既定で切れており、
-入れない限り何も変わりません。**
+なる差し替えだけを採ります）。編集ツール（MaplatEditor）向けの機能で、**`incremental` と `incrementalBand` は
+既定で切れており、入れない限り変わりません（`incrementalRebuild` は既定で入っていて、`false` を渡すと切れます）。**
 
 | オプション（`new Tin({...})`） | 既定 | 入れたときの動き |
 | --- | --- | --- |
 | `incremental` | `false` | `updateTin()` の後に、採用した網（`tin.incrementalMesh`）を持ち続け、`applyEdits()` が内側の編集を局所に当てます。切れていれば、`applyEdits()` は常に全部組み直します。 |
 | `incrementalBand` | `false` | `applyEdits()` が、帯（補助頂点・重心）に触れる編集も、帯を差し替えて局所に当てます。`incremental` が要ります。`refreshBand()` にも要ります。 |
-| `incrementalRebuild` | `false` | `updateTin()` の中の組み直しの繰り返し（凸包の辺を外す・補完点・輪の間引き）を、帯の差し替えに置き換えます。大きな地図で大幅に速くなります。今の手順が strict になる地図は strict になりますが、三角形の集合は同じとは限りません。ほかの 2 つとは独立です。 |
+| `incrementalRebuild` | `true` | 既定で入っています。`updateTin()` の中の組み直しの繰り返し（凸包の辺を外す・補完点・輪の間引き）を、帯の差し替えに置き換えます。大きな地図で大幅に速くなります。今の手順が strict になる地図は strict になりますが、三角形の集合は同じとは限りません。`false` を渡すと切れて、今の手順のままです。ほかの 2 つとは独立です。 |
 
 ```ts
 const tin = new Tin({ points, edges, wh, incremental: true, incrementalBand: true });

@@ -20,7 +20,7 @@ vi.mock("../../src/kinks.ts", async (importOriginal) => {
 
 it("交差の数え上げが何も見つけなくても、向きが逆の三角形を含む網は採らない（今の手順だけで組み直す）", () => {
   const options = mapOptions("uno_bus_gtfs_error", "strict");
-  const off = new Tin(options);
+  const off = new Tin({ ...options, incrementalRebuild: false });
   off.updateTin();
   const originalStrict = IncrementalMesh.prototype.isStrict;
   const on = new Tin({ ...options, incrementalRebuild: true });

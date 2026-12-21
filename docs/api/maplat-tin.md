@@ -38,16 +38,17 @@ Either `bounds` or `wh` must be specified.
 | `setCompiled(state)` | Restore from serialized state |
 | `getFormatVersion()` | Get format version number |
 
-## Incremental updates (MaplatTin #100; off by default)
+## Incremental updates (MaplatTin #100; `incremental` and `incrementalBand` off by default)
 
-Entry points for replacing only the part of the mesh an edit affects. There are three switches, all `false` by
-default (nothing changes unless you turn one on).
+Entry points for replacing only the part of the mesh an edit affects. There are three switches: `incremental` and
+`incrementalBand` are `false` by default (nothing changes unless you turn one on), and `incrementalRebuild` is `true`
+by default (pass `false` to turn it off).
 
 | Constructor option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `incremental` | `boolean` | `false` | Imports the adopted mesh after `updateTin()`; `applyEdits()` applies interior edits locally |
 | `incrementalBand` | `boolean` | `false` | `applyEdits()` also applies edits that touch the band (auxiliary vertices and centroid) locally. Also required by `refreshBand()`. On world-file-outer meshes, replacing the band does not put `centroid` or `verticesParams` in the patch; see `movedVertices` and `removedVertices` for the changes to the auxiliary vertices |
-| `incrementalRebuild` | `boolean` | `false` | Replaces the rebuild loops inside `updateTin()` with local band replacements |
+| `incrementalRebuild` | `boolean` | `true` | Replaces the rebuild loops inside `updateTin()` with local band replacements. Pass `false` to keep the current procedure |
 
 | Method / property | Description |
 | --- | --- |

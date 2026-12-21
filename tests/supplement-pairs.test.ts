@@ -111,28 +111,31 @@ describe("決定性と作り直し", () => {
   }, REAL_DATA_TIMEOUT_MS);
 });
 
-// 受け入れ条件 8: 人間が同じ位置に対応点を打つと、補完点は 0 になる
-describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"])(
-  "人間が補完点と同じ位置に対応点を打つ: %s",
-  (name) => {
-    it(
-      "補完点が 0 で、strict のまま、食い込みが 0.01% 以下",
-      () => {
-        const auto = cachedFixture(name, Tin.MODE_AUTO);
-        const follow = auto.yaxisMode === Tin.YAXIS_FOLLOW;
-        const options = fixtureOptions(name, Tin.MODE_AUTO);
-        const human = auto.supplementPairs.map(({ forw, bakw }) => [forw, follow ? [bakw[0], -bakw[1]] : bakw]);
-        expect(human.length).toBeGreaterThan(0);
-        const tin = new Tin({ ...options, points: [...options.points!, ...human] as Options["points"] });
-        tin.updateTin();
-        expect(tin.supplementPairs).toHaveLength(0);
-        expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
-        expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(1e-4);
-      },
-      REAL_DATA_TIMEOUT_MS
-    );
-  }
-);
+// 受け入れ条件 8: 人間が同じ位置に対応点を打つと、補完点は 0 になる。
+// 既定（組み直しの局所化が入っている）・明示して入れた場合・切った場合（今の手順）のどれでも成り立つこと。
+// 補完点を取る側と、打ち直して組む側は、同じ指定にする
+describe.each([
+  ["既定", {}],
+  ["incrementalRebuild: true", { incrementalRebuild: true }],
+  ["incrementalRebuild: false", { incrementalRebuild: false }]
+] as [string, Partial<Options>][])("人間が補完点と同じ位置に対応点を打つ（%s）", (_label, extra) => {
+  it.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"])(
+    "%s: 補完点が 0 で、strict のまま、食い込みが 0.01% 以下",
+    (name) => {
+      const auto = cachedFixture(name, Tin.MODE_AUTO, extra);
+      const follow = auto.yaxisMode === Tin.YAXIS_FOLLOW;
+      const options = fixtureOptions(name, Tin.MODE_AUTO);
+      const human = auto.supplementPairs.map(({ forw, bakw }) => [forw, follow ? [bakw[0], -bakw[1]] : bakw]);
+      expect(human.length).toBeGreaterThan(0);
+      const tin = new Tin({ ...options, points: [...options.points!, ...human] as Options["points"], ...extra });
+      tin.updateTin();
+      expect(tin.supplementPairs).toHaveLength(0);
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(1e-4);
+    },
+    REAL_DATA_TIMEOUT_MS
+  );
+});
 
 // 受け入れ条件 4・12: 足さない場合・切り替えで、基準（supplement-pairs-baseline.json）と変わらない。
 // 基準は #91 の時点の出力。V3 の auto・strict のうち、重なりの解消の凸判定の直し（MaplatTin#96）で三角網が
@@ -143,7 +146,8 @@ describe("supplementPairs: false と、外れた辺が無い場合", () => {
     it.each(ALL_MODES)(
       "strictMode=%s: false なら基準の getCompiled() と 1 ビットも変わらない",
       (mode) => {
-        const tin = buildFixture(name, mode, { supplementPairs: false });
+        // #91 は今の手順の出力なので、組み直しの局所化（incrementalRebuild。既定で入っている）も切って比べる
+        const tin = buildFixture(name, mode, { supplementPairs: false, incrementalRebuild: false });
         expect(tin.supplementPairs).toHaveLength(0);
         const compiled = tin.getCompiled();
         expect(compiled.supplementPairs).toBeUndefined();
@@ -310,8 +314,9 @@ function subsetPoints(name: string, seed: number, size: number): NonNullable<Opt
 }
 
 describe("部分集合の入力で、手間の上限の使い方を確かめる（MaplatTin#94 の再レビュー）", () => {
+  // 探して固定した seed は、今の手順（組み直しの繰り返し）の経路を通るので、組み直しの局所化は切る
   const build = (name: string, seed: number, size: number, extra: Partial<Options> = {}) => {
-    const tin = new Tin({ ...fixtureOptions(name, Tin.MODE_AUTO), points: subsetPoints(name, seed, size), edges: [], ...extra });
+    const tin = new Tin({ ...fixtureOptions(name, Tin.MODE_AUTO), points: subsetPoints(name, seed, size), edges: [], incrementalRebuild: false, ...extra });
     tin.updateTin();
     return tin;
   };

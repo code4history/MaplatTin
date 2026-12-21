@@ -6,7 +6,8 @@ import { MAP_NAMES, MODES, mapOptions } from "./fixtures.ts";
 for (const name of MAP_NAMES) {
   for (const mode of MODES) {
     const rows = [];
-    for (const extra of [{}, { incrementalRebuild: true }]) {
+    // 「今」は今の手順（組み直しの繰り返し）。incrementalRebuild は既定で入っているので false で切る
+    for (const extra of [{ incrementalRebuild: false }, { incrementalRebuild: true }]) {
       const tin = new Tin({ ...mapOptions(name, mode), ...extra, incremental: true });
       tin.updateTin();
       const mesh = tin.incrementalMesh?.mesh;

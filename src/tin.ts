@@ -184,7 +184,7 @@ type CompiledOuter = Pick<CompiledWorldFileOuter, "outerTransform" | "worldFile"
 export interface RebuildDiagnostics {
   /** 今の手順（全部を組む）で組んだ試行の数 */
   fullAttempts: number;
-  /** 帯の差し替えで済ませた試行の数 */
+  /** 帯の差し替えで済ませた試行の数（最初の試行が strict にならなかったときの、局所の直しの 1 回を含む） */
   localAttempts: number;
   /** 帯の差し替えが成り立たず、今の手順で組み直した試行の数（fullAttempts に含む） */
   localFailures: number;
@@ -277,10 +277,11 @@ export interface Options {
   incremental?: boolean;
   /**
    * `updateTin()` の中の組み直しの繰り返し（strict を壊す凸包の辺を外す・補完点を足す・strict を壊す補助頂点を
-   * 外す）を、網への局所の操作に置き換える（MaplatTin#100 の第 1 段 b）。既定は false で、何も変わらない。
-   * true にすると、最初の 1 回だけ今の手順で組み、2 回目からの試行は、帯（補助頂点を含む三角形）だけを
-   * 差し替える。strict になる結果だけを採るので、strict の判定は悪くならないが、三角形の集合は、切った
-   * ときと同じとは限らない。world file 外周・loose 指定・V2 では、切ったときと同じ。
+   * 外す）を、網への局所の操作に置き換える（MaplatTin#100 の第 1 段 b）。既定は true で、最初の 1 回だけ今の
+   * 手順で組み、2 回目からの試行は、帯（補助頂点を含む三角形）だけを差し替える。最初の 1 回が strict に
+   * ならなければ、凸包の辺を外す前に、何も外さないまま局所の直しを試す。strict になる結果だけを採る
+   * ので、strict の判定は悪くならないが、三角形の集合は、切ったときと同じとは限らない。false を渡すと切って、
+   * 組み直しの繰り返しを今の手順のまま行う。loose 指定・V2 では、切ったときと同じ。
    */
   incrementalRebuild?: boolean;
   /**
@@ -544,7 +545,7 @@ export class Tin extends Transform {
     this.useV2Algorithm = options.useV2Algorithm ?? false;
     this.useSupplementPairs = options.supplementPairs ?? true;
     this.incremental = options.incremental ?? false;
-    this.incrementalRebuild = options.incrementalRebuild ?? false;
+    this.incrementalRebuild = options.incrementalRebuild ?? true;
     this.incrementalBand = options.incrementalBand ?? false;
     if (options.outerTransform === "worldFile") {
       if (this.useV2Algorithm) throw new Error("V2 では world file 外周を使えません");
@@ -1711,6 +1712,29 @@ export class Tin extends Transform {
       return false;
     };
 
+    /**
+     * 最初の試行（今の手順で組んだ、何も外さない三角網）が strict にならなかったとき、凸包の辺を外す前に、
+     * 同じ指定のまま、取り込んだ網の局所の直しを試す。strict になればそれを採り、ならなければ、今の手順の
+     * 結果へ状態ごと戻す。
+     *
+     * 局所の直し（ok でない三角形ごとの辺の反転と、周りの組み直し）は、今の手順の重なりの解消が直せない網も
+     * strict にできる。2 回目からの試行（補完点を足す試行を含む）はこの直しで strict かどうかを決めるので、
+     * 最初の点群にだけ試さないと、局所の試行で採った網の点（補完点）を人間が対応点として打ち直した入力で、
+     * 最初の試行が strict にならず、外さなくてよい凸包の辺を外して、そこへ補完点を足し直すことになる。
+     */
+    const retryFirstLocally = <T>(full: T, attempt: () => T | undefined): T => {
+      if (this.isStrict()) return full;
+      const kept = this.captureBuild();
+      const started = performance.now();
+      const local = attempt();
+      stats.localMs += performance.now() - started;
+      // 成り立たなくても、今の手順で組み直すわけではないので、localFailures には数えない
+      if (local) stats.localAttempts++;
+      if (local && this.isStrict()) return local;
+      this.restoreBuild(kept);
+      return full;
+    };
+
     if (worldFile) {
       this.stateTriangle = undefined;
       // follow では、GCP と同様に外部 CRS の Y を反転して三角網に入れる。
@@ -1736,7 +1760,8 @@ export class Tin extends Transform {
               stats.localFailures++;
             }
             stats.fullAttempts++;
-            return { boundary: searchBoundary(
+            const hadBase = base !== undefined;
+            const full = { boundary: searchBoundary(
               ring ? { ...boundaryParams, ring } : boundaryParams,
               calculateWorld,
               rawPointsSet,
@@ -1766,6 +1791,12 @@ export class Tin extends Transform {
               excludedHull,
               cache,
             ) };
+            // 網を取り込んだ最初の試行で、外周は成立したのに strict にならなかったら、局所の直しを試す
+            if (hadBase || !base || !full.boundary) return full;
+            return retryFirstLocally(full, () => {
+              const local = localAttempt(ring, excludedHull, cache, calculateWorld, true);
+              return local && { boundary: local.boundary as BoundaryCandidate | undefined };
+            });
           });
       const worldStart = this.attemptTotal;
       const worldFirst = buildWorldFile();
@@ -1833,6 +1864,7 @@ export class Tin extends Transform {
             );
             // 最初の試行（凸包の辺を全部制約にした・補完点なし・輪を間引かない）で、両面で輪が閉じたら、
             // 重なりを解消する前の紙の面の三角網を取り込む（buildTin は、この三角網をその場で書き換える）
+            const hadBase = base !== undefined;
             if (
               useLocal && !base && !ring && !measureOnly && excludedHull.size === 0 &&
               rawPointsSet.forw.length === baseCount && found?.hasBoundary
@@ -1853,7 +1885,9 @@ export class Tin extends Transform {
                 measureOnly,
               ),
             };
-            return result;
+            // 網を取り込んだ最初の試行が strict にならなかったら、局所の直しを試す
+            if (hadBase || !base) return result;
+            return retryFirstLocally(result, () => localAttempt(ring, excludedHull, cache, calculateVertices, false));
           });
       // 扇形に落ちた入力では、world file 外周の試行は数えず、この最初の組み立ての試行数を基準にする
       const v3Start = this.attemptTotal;

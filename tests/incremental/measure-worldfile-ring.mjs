@@ -14,7 +14,8 @@ for (const follow of [false]) {
       const options = mapOptions(name, mode);
       if (options.bounds) continue;
       const points = follow ? options.points.map(([f, b]) => [f, [b[0], -b[1]]]) : options.points;
-      for (const extra of [{}, { incrementalRebuild: true }]) {
+      // 「今」は今の手順（組み直しの繰り返し）。incrementalRebuild は既定で入っているので false で切る
+      for (const extra of [{ incrementalRebuild: false }, { incrementalRebuild: true }]) {
         const tin = new Tin({ ...options, points, ...(follow ? { yaxisMode: "follow" } : {}), outerTransform: "worldFile", worldFile: fitWorldFile(points), ...extra });
         tin.updateTin();
         const c = tin.getCompiled();

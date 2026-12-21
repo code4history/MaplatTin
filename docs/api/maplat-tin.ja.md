@@ -38,15 +38,15 @@
 | `setCompiled(state)` | シリアライズされた状態からの復元 |
 | `getFormatVersion()` | フォーマットバージョン番号の取得 |
 
-## 局所更新（MaplatTin #100。既定は切）
+## 局所更新（MaplatTin #100。`incremental` と `incrementalBand` は既定で切）
 
-編集が影響する範囲だけを差し替える口。スイッチは 3 つで、どれも既定は `false`（入れない限り、何も変わらない）。
+編集が影響する範囲だけを差し替える口。スイッチは 3 つで、`incremental` と `incrementalBand` は既定 `false`（入れない限り、何も変わらない）。`incrementalRebuild` は既定 `true`（`false` を渡すと切れる）。
 
 | コンストラクタオプション | 型 | 既定 | 説明 |
 | --- | --- | --- | --- |
 | `incremental` | `boolean` | `false` | `updateTin()` の後に、採用した網を取り込む。`applyEdits()` が内側の編集を局所に当てる |
 | `incrementalBand` | `boolean` | `false` | `applyEdits()` が、帯（補助頂点・重心）に触れる編集も局所に当てる。`refreshBand()` にも要る。world file 外周では、帯を差し替えても `centroid`・`verticesParams` は入らない。補助頂点の変化は `movedVertices`・`removedVertices` で見る |
-| `incrementalRebuild` | `boolean` | `false` | `updateTin()` の中の組み直しの繰り返しを、帯の差し替えに置き換える |
+| `incrementalRebuild` | `boolean` | `true` | `updateTin()` の中の組み直しの繰り返しを、帯の差し替えに置き換える。`false` を渡すと、組み直しの繰り返しを今の手順のまま行う |
 
 | メソッド・プロパティ | 説明 |
 | --- | --- |

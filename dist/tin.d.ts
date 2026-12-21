@@ -77,7 +77,7 @@ export interface IncrementalEvidence {
 export interface RebuildDiagnostics {
     /** 今の手順（全部を組む）で組んだ試行の数 */
     fullAttempts: number;
-    /** 帯の差し替えで済ませた試行の数 */
+    /** 帯の差し替えで済ませた試行の数（最初の試行が strict にならなかったときの、局所の直しの 1 回を含む） */
     localAttempts: number;
     /** 帯の差し替えが成り立たず、今の手順で組み直した試行の数（fullAttempts に含む） */
     localFailures: number;
@@ -121,10 +121,11 @@ export interface Options {
     incremental?: boolean;
     /**
      * `updateTin()` の中の組み直しの繰り返し（strict を壊す凸包の辺を外す・補完点を足す・strict を壊す補助頂点を
-     * 外す）を、網への局所の操作に置き換える（MaplatTin#100 の第 1 段 b）。既定は false で、何も変わらない。
-     * true にすると、最初の 1 回だけ今の手順で組み、2 回目からの試行は、帯（補助頂点を含む三角形）だけを
-     * 差し替える。strict になる結果だけを採るので、strict の判定は悪くならないが、三角形の集合は、切った
-     * ときと同じとは限らない。world file 外周・loose 指定・V2 では、切ったときと同じ。
+     * 外す）を、網への局所の操作に置き換える（MaplatTin#100 の第 1 段 b）。既定は true で、最初の 1 回だけ今の
+     * 手順で組み、2 回目からの試行は、帯（補助頂点を含む三角形）だけを差し替える。最初の 1 回が strict に
+     * ならなければ、凸包の辺を外す前に、何も外さないまま局所の直しを試す。strict になる結果だけを採る
+     * ので、strict の判定は悪くならないが、三角形の集合は、切ったときと同じとは限らない。false を渡すと切って、
+     * 組み直しの繰り返しを今の手順のまま行う。loose 指定・V2 では、切ったときと同じ。
      */
     incrementalRebuild?: boolean;
     /**
