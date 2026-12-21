@@ -26,11 +26,21 @@ export type VertexId = number | string;
 export interface SupplementPairRecord {
     /** `edgeNodes` の中の位置。三角形の頂点からは `"e{node}"` で指す。 */
     node: number;
-    /** 補完点を足した理由。今は凸包の辺だけ。 */
-    kind: "hullEdge";
-    /** 足した凸包の辺の両端（対応点は数、中継点・補完点は "e12"）。 */
+    /**
+     * 補完点を足した理由。
+     * - `"hullEdge"`: strict のために制約から外した凸包の辺（#89）
+     * - `"collapsedTriangle"`: 片方の面でつぶれた三角形（#131。置き方は collapse-relief.ts）
+     */
+    kind: "hullEdge" | "collapsedTriangle";
+    /**
+     * `"hullEdge"`: 足した凸包の辺の両端。`"collapsedTriangle"`: 補完点で分けた辺（つぶれた三角形の
+     * いちばん長い辺）の両端。対応点は数、中継点・補完点は "e12"。
+     */
     edge: [VertexId, VertexId];
-    /** いちばん凹んだ所の点の添字（弦の範囲に外へ出る点が無いときは省く）。 */
+    /**
+     * `"hullEdge"`: いちばん凹んだ所の点の添字（弦の範囲に外へ出る点が無いときは省く）。
+     * `"collapsedTriangle"`: つぶれた面で `edge` の上に載っていた点の添字。
+     */
     anchor?: VertexId;
 }
 /** 座標を付けた補完点（`Tin#supplementPairs`）。座標は内部の座標（`edgeNodes` と同じ）。 */

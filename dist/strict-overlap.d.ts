@@ -40,6 +40,14 @@ export declare function buildConstraintEdgeKeys(edges: ConstraintEdges, pointInd
  */
 export declare function canFlipOnPaper(shared: readonly [[number, number], [number, number]], opposite: readonly [[number, number], [number, number]]): boolean;
 /**
+ * 三角形がつぶれているか（3 点が一直線に並ぶ。丸めの幅の内側を含む）。
+ *
+ * 向きの判定は厳密（robust-predicates）で、幅は {@link collinearTolerance}（座標の大きさと広がりに
+ * 比例）を使う。紙の面・地理の面のどちらでも、同じ式で測る。strict の最終判定（MaplatTin#131）と、
+ * 紙の面で対角線を入れ替えてよいかの判定の両方から使う。
+ */
+export declare function isCollapsedTriangle(triangle: [number, number][]): boolean;
+/**
  * 辺を共有する 2 つの三角形が地理の面（bakw）で重なるとき、紙の面（forw）で対角線を入れ替えてよい
  * 四辺形なら、対角線を入れ替えて重なりを解消する。必須エッジは入れ替えない。
  *

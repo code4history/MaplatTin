@@ -186,7 +186,8 @@ GCP of A–B. A–Q and Q–B then replace A–B as constrained hull edges and `
 - `new Tin({ ..., supplementPairs: false })` turns it off (the result equals the version without the feature).
   The flag is an option of the instance: it is **not written to `compiled`**, so after `setCompiled()` followed by
   `updateTin()` the instance's own setting applies (default `true`). Where a map stores the flag is the editor's business.
-  `tin.supplementPairs` lists the current pairs (`{ node, forw, bakw, kind, edge, anchor }`, internal coordinates).
+  `tin.supplementPairs` lists the current pairs (`{ node, forw, bakw, kind, edge, anchor }`, internal coordinates);
+  `kind` is `"hullEdge"` (this section) or `"collapsedTriangle"` (next section).
 - Cost: about 1.3–3× `updateTin()` for maps that have a dropped hull edge; no change otherwise. The procedure has an
   effort budget (the effort of the first triangulation × 1, counting a placement trial as 0.4): when it is reached, for
   example for dense, jittered grids whose hull edges have many nearby points, it gives up and keeps the result without
@@ -197,6 +198,30 @@ GCP of A–B. A–Q and Q–B then replace A–B as constrained hull edges and `
   `@maplat/transform` reads them as they are) and lists them in the optional `supplementPairs` array
   ([compiled format](docs/compiled-format.md)). Editors show them as "supplement points" (補完点), distinct from the
   GCPs people place.
+
+#### Relief for collapsed triangles (`kind: "collapsedTriangle"`)
+
+If a `strict` triangulation keeps a triangle whose three points are collinear on one plane only (a collapsed
+triangle), the inverse transform is not single-valued on that line. Intermediate nodes of a constrained edge are
+bend points of one plane mapped onto a straight segment of the other, so three consecutive points along the edge
+are always collinear on one of the planes. When a GCP is collinear with them as well (a GCP in the middle of a road
+that is straight on the ground but bends there on the paper, for example), a collapsed triangle remains that no
+diagonal swap can remove.
+
+V3 replaces the collapsed triangle (A, B, C) (B on A–C) and its neighbour across A–C, (A, C, D), with four
+triangles around a supplement pair X. On the plane where the triangle has area, X lies on A–C at the ratio at which
+B divides A–C on the collapsed plane; on the collapsed plane, X lies on B–D at "area of the collapsed triangle ÷
+sum of the two triangles' areas" (measured on the plane with area) from B. No other triangle, auxiliary vertex or
+the centroid changes. `tin.supplementPairs` lists it with `kind: "collapsedTriangle"`, `edge: [A, C]` and
+`anchor: B` (one pair for Naramachi in the bundled data).
+
+- Like hull-edge supplement pairs it is not input and is recomputed on every `updateTin()`. It is not added with
+  `supplementPairs: false` or for V2.
+- Where it cannot be added (A–C is a constrained edge, there is no triangle across A–C, an auxiliary vertex is
+  involved, and so on) the collapsed triangle stays. **A triangulation that keeps a collapsed triangle is not
+  reported as `strict`**: `strictMode: "strict"` gives `strict_error` (the inverse transform is refused) and
+  `"auto"` gives the `loose` triangulation. The typical case is a side of the auxiliary-vertex ring that passes
+  exactly through the outermost GCP (or a hull-edge supplement pair) on the geographic plane.
 
 For extrapolation, V3 tries margins of 10%, 15%, 22.5%, 34%, and 50% in order. It takes the first
 margin with zero boundary triangle flips and a star-shaped fan around the

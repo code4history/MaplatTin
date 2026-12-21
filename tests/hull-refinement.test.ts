@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Transform } from "@maplat/transform";
+import { Transform, type Tri } from "@maplat/transform";
 import type { Feature, Point, Position } from "geojson";
 import { Tin, type Options } from "../src/index.ts";
 import { countBoundaryFlips } from "../src/boundary-search.ts";
+import { isCollapsedTriangle } from "../src/strict-overlap.ts";
 
 // 凸包の辺を外して組み直すときの、採用する三角網・補助頂点・診断の整合を、乱数の配置で確かめる。
 // 配置は seed から決まる（再現できる）。余白の探索で却下した候補や、原因の辺を足した後に失敗した
@@ -130,6 +131,17 @@ describe.each([
 // buildWithHull の試行を記録し、扇形の経路で、採用した三角網が試行のものそのものであること、
 // strict にならなかったときは、凸包の辺を全部制約にした最初の試行のものであることを確かめる
 // （外す辺を足した後の、失敗した試行の三角網を残さない）。
+/** 三角網に、片方の面でつぶれた三角形（MaplatTin#131）があるか。 */
+function hasCollapsedTriangle(tins: Tin["tins"]): boolean {
+  return ((tins?.forw?.features ?? []) as Tri[]).some((tri) => {
+    const ring = tri.geometry!.coordinates[0] as [number, number][];
+    return (
+      isCollapsedTriangle([ring[0], ring[1], ring[2]]) ||
+      isCollapsedTriangle((["a", "b", "c"] as const).map((key) => tri.properties![key].geom as [number, number]))
+    );
+  });
+}
+
 describe("扇形: 採用する三角網の出どころ", () => {
   it.each(["strict", "auto"] as const)("strictMode=%s", (mode) => {
     const bad: string[] = [];
@@ -153,6 +165,14 @@ describe("扇形: 採用する三角網の出どころ", () => {
       if (tin.strict_status === Tin.STATUS_STRICT) {
         if (runs.length > 1) recovered++;
       } else {
+        // MaplatTin#131: strict になった試行の網に、補助頂点の帯のつぶれた三角形が残ると、strict と報告しない。
+        // strict 指定は、その試行の網のまま strict_error。auto は、loose で組み直した最後の試行の網になる。
+        // どちらも「最初の試行のもの」ではないので、つぶれが理由のときだけ、出どころをこの形で確かめる
+        const collapsedRun = runs.find((run) => hasCollapsedTriangle(run.tins));
+        const fromCollapse = collapsedRun !== undefined && (mode === "strict"
+          ? collapsedRun.tins === tin.tins && tin.strict_status === Tin.STATUS_ERROR
+          : runs[runs.length - 1].tins === tin.tins && tin.strict_status === Tin.STATUS_LOOSE);
+        if (fromCollapse) continue;
         if (runs[0].tins !== tin.tins) bad.push(`seed ${seed}: strict でないのに、最初の試行の三角網ではない`);
         if (runs.length > 1) fellBack++;
       }

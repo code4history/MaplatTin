@@ -155,9 +155,20 @@ export function canFlipOnPaper(
   return !overlapping;
 }
 
+/**
+ * 三角形がつぶれているか（3 点が一直線に並ぶ。丸めの幅の内側を含む）。
+ *
+ * 向きの判定は厳密（robust-predicates）で、幅は {@link collinearTolerance}（座標の大きさと広がりに
+ * 比例）を使う。紙の面・地理の面のどちらでも、同じ式で測る。strict の最終判定（MaplatTin#131）と、
+ * 紙の面で対角線を入れ替えてよいかの判定の両方から使う。
+ */
+export function isCollapsedTriangle(triangle: [number, number][]): boolean {
+  return Math.abs(signedDoubleArea(triangle[0], triangle[1], triangle[2])) <= collinearTolerance(triangle);
+}
+
 /** 紙の面の三角形が、つぶれているか（3 点が一直線に並ぶ。丸めの幅の内側を含む）。 */
 function isCollapsedOnPaper(triangle: [number, number][]): boolean {
-  return Math.abs(signedDoubleArea(triangle[0], triangle[1], triangle[2])) <= collinearTolerance(triangle);
+  return isCollapsedTriangle(triangle);
 }
 
 /**

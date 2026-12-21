@@ -7,7 +7,13 @@ import { ImportFailure, MeshModel } from "./incremental/model.js";
 import { TinEdit, TinPatch } from "./incremental/types.js";
 export declare const FORMAT_VERSION_V2 = 2.00704;
 export declare const FORMAT_VERSION_V3 = 3.00001;
-/** 補完点の一覧を持つ compiled（Transform の型には無い項目。読み手は無視してよい）。 */
+/**
+ * 補完点の一覧を持つ compiled（Transform の型には無い項目。読み手は無視してよい）。
+ *
+ * 一覧の `kind` の種類は、Tin の {@link SupplementPairRecord} が正（`"hullEdge"`・`"collapsedTriangle"`）。
+ * `@maplat/transform` の型が `"hullEdge"` しか持たない版では、この型の上の `kind` は `"hullEdge"` に
+ * 絞られて見えるが、実際の値には `"collapsedTriangle"` も入る（読み手は種類で分岐しないこと）。
+ */
 export type CompiledWithSupplement = CompiledTransformData & {
     supplementPairs?: SupplementPairRecord[];
     /**
@@ -345,6 +351,33 @@ export declare class Tin extends Transform {
     private resolveStrictOverlaps;
     /** `calculateStrictTin` の後半: 両面の交差を数え、`strict_status` と `kinks` を決める。 */
     private detectStrictKinks;
+    /**
+     * strict の最終判定（MaplatTin#131）: つぶれた三角形（片方の面で 3 点が一直線。丸めの幅の内側を含む）が
+     * 残る網は、その線の上で逆変換が 1 つに定まらない。strict が約束する 1 対 1 が成り立たないので、
+     * 交差が無くても strict と報告しない。
+     *
+     * 判定は、網を組む手順と分けて `updateTin()` の最後にだけ行う。つぶれは対角線の入れ替えで消せない
+     * ことがある（#131 の形）ので、組み直しの途中で「strict でない」と見なすと、消せないつぶれのために
+     * 補完点・輪の手当てが空回りし、出力が変わってしまう。
+     *
+     * 先に {@link relieveCollapsedTriangles}（補完点を足してつぶれを消す手当て）を済ませておくこと。ここへ
+     * つぶれが残って来るのは、手当てできなかった網だけ。
+     *
+     * @returns strict の指定が auto で、loose の三角網へ組み直す必要があるとき true
+     */
+    private finalizeStrictStatus;
+    /** 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。 */
+    private hasCollapsedTriangles;
+    /**
+     * つぶれた三角形の手当て（MaplatTin#131）: strict の網に、片方の面だけでつぶれた三角形が残るとき、
+     * 補完点を 1 点足して消す（置き方は collapse-relief.ts）。つぶれた三角形と、いちばん長い辺を挟んだ隣の
+     * 三角形の 2 つを、補完点を囲む 4 つの三角形に替えるだけで、ほかの三角形・補助頂点・重心には触らない。
+     *
+     * 足した点は、凸包の辺の補完点と同じく `edgeNodes` の末尾に入り、`supplementPairs` に
+     * `kind: "collapsedTriangle"` で載る。入力ではないので、`updateTin()` のたびに作り直す。
+     * 補完点を使わない指定（`supplementPairs: false`）・V2・strict でない網には足さない。
+     */
+    private relieveCollapsedTriangles;
     /**
      * 点群セットを生成します。
      * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。

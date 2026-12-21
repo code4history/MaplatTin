@@ -94,12 +94,14 @@ const RESCUED: Record<string, { digest: string; ring: number; supplements: numbe
     digest: "e1f484b56938bfd7", ring: 29, supplements: 2, attempts: 24,
     worldFile: { digest: "fbbac247a94973e8", ring: 36, outer: "worldFile", attempts: 6 }
   },
+  // 奈良町の補完点は、凸包の辺の 6 点と、つぶれた三角形の手当ての 1 点（MaplatTin#131。三角形が 2 つ増え、
+  // 補完点の周りの 4 つの三角形のほかは、手当ての前と 1 ビットも同じ）
   "naramachi_yasui_bunko_core|strict": {
-    digest: "c4b5bb414874db3f", ring: 31, supplements: 6, attempts: 18,
-    worldFile: { digest: "d0581139a33a233e", ring: 31, outer: "extrapolate", attempts: 19 }
+    digest: "7592170ffee1b62e", ring: 31, supplements: 7, attempts: 18,
+    worldFile: { digest: "98796d9e452df2a4", ring: 31, outer: "extrapolate", attempts: 19 }
   },
   "naramachi_yasui_bunko_core|auto": {
-    digest: "59ae0536c2f24a8a", ring: 31, supplements: 6, attempts: 18,
+    digest: "a70967157b3e2f08", ring: 31, supplements: 7, attempts: 18,
     worldFile: { digest: "d21d7aa955d793be", ring: 31, outer: "extrapolate", attempts: 19 }
   }
 };
@@ -231,9 +233,12 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
     }
   });
 
-  // 補助頂点を外すだけでは救えず、四隅だけにして strict になる入力（乱数 1500 件のうち 4 件。5 点）。
-  // 縮尺と回転の推定は V3 のまま（farLsq）。V2 と同じ min には戻さない
-  it("第 1 段で救えない入力は、四隅だけの輪（第 2 段）で strict になる", () => {
+  // 補助頂点を外すだけでは救えず、四隅だけにして交差が無くなる入力（乱数 1500 件のうち 4 件。5 点）。
+  // 縮尺と回転の推定は V3 のまま（farLsq）。V2 と同じ min には戻さない。
+  // この入力は、四隅の輪の辺 b3–b0 が、地理面で対応点 2 をちょうど通る（輪は、いちばん外の点を通るまで広げる）。
+  // 三角形 2|b3|b0 が地理面でつぶれるので、交差は無いが strict とは報告しない（MaplatTin#131）。外周の辺の上なので
+  // 補完点では消せない。strict 指定は第 2 段の網のまま strict_error、auto は loose の三角網へ組み直す
+  it("第 1 段で救えない入力は、四隅だけの輪（第 2 段）で交差が無くなる（輪の辺が対応点を通るので strict とは報告しない）", () => {
     const points = JSON.parse(
       '[[[178.27627263963223,370.8580033108592],[312.5045376457274,-479.58504224196076]],' +
         '[[44.34795059263706,141.4984718337655],[166.7039531841874,-147.55739917978644]],' +
@@ -244,14 +249,22 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
     const v2 = new Tin({ wh: [1000, 800], points, strictMode: "strict", useV2Algorithm: true });
     v2.updateTin();
     expect(v2.strict_status).toBe(Tin.STATUS_STRICT);
-    for (const mode of [Tin.MODE_STRICT, Tin.MODE_AUTO] as const) {
-      const tin = new Tin({ wh: [1000, 800], points, strictMode: mode, incrementalRebuild: false });
-      tin.updateTin();
-      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
-      expect(tin.boundaryDiagnostics!.ringRescue).toBe("corners");
-      expect(tin.getCompiled().vertices_points).toHaveLength(4);
-      // V2 の四隅（min の推定）とは、地理側の位置が違う（V3 の推定のまま）
-      expect(tin.getCompiled().vertices_points).not.toEqual(v2.getCompiled().vertices_points);
+    const tin = new Tin({ wh: [1000, 800], points, strictMode: Tin.MODE_STRICT, incrementalRebuild: false });
+    tin.updateTin();
+    expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
+    expect(tin.kinks).toBeUndefined();
+    expect(tin.boundaryDiagnostics!.ringRescue).toBe("corners");
+    expect(tin.getCompiled().vertices_points).toHaveLength(4);
+    // V2 の四隅（min の推定）とは、地理側の位置が違う（V3 の推定のまま）
+    expect(tin.getCompiled().vertices_points).not.toEqual(v2.getCompiled().vertices_points);
+    // auto は「strict にならなければ loose」。loose の三角網（輪の手当てをしない 36 区分）で、逆変換も通る
+    const auto = new Tin({ wh: [1000, 800], points, strictMode: Tin.MODE_AUTO, incrementalRebuild: false });
+    auto.updateTin();
+    expect(auto.strict_status).toBe(Tin.STATUS_LOOSE);
+    expect(auto.boundaryDiagnostics!.ringRescue).toBeUndefined();
+    for (const [forw, bakw] of points) {
+      const back = auto.transform(bakw as number[], true) as number[];
+      expect(Math.hypot(back[0] - forw[0], back[1] - forw[1])).toBeLessThan(1e-6);
     }
   });
 

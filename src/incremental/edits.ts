@@ -329,6 +329,11 @@ function reshape(
         for (const t of mesh.byEdge.get(edgeKey(edge.start, edge.end)) ?? []) seeds.add(t);
       }
       for (const node of edge.nodes) {
+        // 補完点が、足した理由（分けた辺の端・載っていた点）として指している中継点は、局所では張り替えない
+        // （張り替えると、補完点の一覧が、消えた頂点を指したままになる）。全部組み直しへ落とす
+        if (model.supplements.some((supplement) => supplement.edge.includes(node) || supplement.anchor === node)) {
+          return fail("unsupported");
+        }
         for (const t of mesh.byVertex.get(node)!) seeds.add(t);
         removed.push(node);
         changes.push({ vertex: node, gcp: false, counted: true });
