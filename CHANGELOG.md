@@ -88,6 +88,10 @@
   - The two limits are exported as `MAX_ABS_COORDINATE` (1e12) and `MAX_EDGE_BENDS` (500), so callers can check with the same values before calling Tin
   - Results for inputs within the limits are unchanged
 
+### Removed
+- 未使用の内部の型 `WeightBuffer`（`src/types/tin.ts`）を削除した（MaplatTin#48）。1.1.0 で weight_buffer の算出を廃止して以降使われておらず、どの公開の型からも参照されていなかった（`@maplat/tin` の entry から export もされていない）。1.1.1 では 2.0.0 での削除を予告していたが、公開の entry から届かない型なので、今回のリリースで削除した。深い import でこの型に頼っていた場合だけ影響する
+  - Removed the unused internal type `WeightBuffer` (`src/types/tin.ts`) (MaplatTin#48). Nothing has used it since `weight_buffer` computation was dropped in 1.1.0, and no public type referenced it (it was never exported from the `@maplat/tin` entry). 1.1.1 announced its removal in 2.0.0; since the type cannot be reached from the public entry, it is removed in this release. Only consumers that relied on a deep import of it are affected
+
 ### Fixed
 - 密な必須エッジで、両面の対応する折れ点が座標の丸めによって二つの中継点に分かれる問題を修正しました（#109）。直るのは、折れ点が密で、両面の対応する折れ点の比の差が従来の許容幅を超えて点ごとの許容幅に収まる入力で、点ごとの許容幅には 1e-9 の上限があります（上限を超える差は追加で結びません）。復元では従来の方式で作った中継点も照合するので、従来の方式で保存した網もそのまま戻せます。新版で保存した網を旧版が読むと、該当する辺があれば全部組み直しに落ちます（エラーではありません）
   - Fixed a rounding error that could split corresponding bends on densely sampled required edges into two intermediate nodes (#109). The fix applies where bends are dense and the ratio difference of corresponding bends exceeds the previous matching width but fits the per-point width, which is capped at 1e-9 (differences beyond the cap are not additionally matched). Mesh restoration also checks intermediate nodes produced by the previous matching rule, so meshes saved that way are still restored. A mesh saved by the new version falls back to a full rebuild when an older version reads it and it has such edges (this is not an error)
