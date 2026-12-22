@@ -327,6 +327,8 @@ export class Tin extends Transform {
   /** 局所の試行の結果が、今の交差の数え上げと食い違ったので、今の手順だけで組み直している。 */
   private localRebuildDisabled = false;
   private lastRebuildDiagnostics?: RebuildDiagnostics;
+  /** 輪を広げるときに、いちばん外の点の外側へ余裕を取って組んでいる（MaplatTin#133。`updateTin()` の中だけ）。 */
+  private ringClearance = false;
 
   /** 直近の `updateTin()` の、試行の内訳（`incrementalRebuild` を入れたときだけ）。 */
   get rebuildDiagnostics(): RebuildDiagnostics | undefined {
@@ -467,7 +469,17 @@ export class Tin extends Transform {
           follow,
           this.incrementalBand ? { vertexMode: this.vertexMode } : undefined,
         );
-        if (applied.ok) {
+        if (!applied.ok) {
+          reason = applied.reason;
+        } else if (this.mesh.hasDanglingSupplements()) {
+          // 歯止め（MaplatTin#134）: 補完点の記録が、消えた頂点を指している網は書き出せない
+          reason = "unsupported";
+        } else if (this.mesh.hasCollapsedTriangles()) {
+          // 局所の編集の結果にも、strict の最終判定（つぶれた三角形が無いこと）を掛ける（MaplatTin#134）。
+          // 局所の編集は三角形を面積の絶対値で受け入れるので、座標の大きさに比例する幅の内側でつぶれた
+          // 三角形が残りうる。残るなら全部組み直す（補完点の手当て・輪の手当てが要る形は、そこで直る）
+          reason = "notStrict";
+        } else {
           // 帯を差し替えたら最新。差し替えていなければ、前のまま（最新でない）
           // world file 外周の網の補助頂点は、world file から直接決まり、内側の点に依らないので、古くならない
           this.afterLocalEdit(
@@ -476,7 +488,6 @@ export class Tin extends Transform {
           );
           return { revision: this.editRevision, mode: "local", boundaryStale: this.bandStale, ...applied.patch };
         }
-        reason = applied.reason;
       }
     }
     // 全部組み直し。網は途中まで変わっていることがあるので、捨てる
@@ -911,6 +922,9 @@ export class Tin extends Transform {
     if (model.verticesParamsMismatch(savedParams) > 0) return fail("verticesParams");
     // world file 外周の補助頂点の地理面の位置は、world file の値そのもの
     if (model.worldFileMismatches() > 0) return fail("inconsistent");
+    // 戻した時点にある針（古い保存物の、数 ULP だけ離れた中継点の組。MaplatTin#134）を控える。局所の判定は、
+    // この組だけを数えない
+    model.markLegacyNeedles();
     this.mesh = model;
     this.meshFailure = undefined;
     // 旧方式でしか一致しなかった網は、同じ方式でしか再現できないので覚えておく
@@ -927,8 +941,11 @@ export class Tin extends Transform {
     if (!this.mesh || !this.incrementalBand) return undefined;
     const applied = applyToMesh(this.mesh, [], this.yaxisMode === Tin.YAXIS_FOLLOW, { vertexMode: this.vertexMode }, true);
     if (!applied.ok) return undefined;
-    this.afterLocalEdit(applied.patch.strict_status, false);
-    return { revision: this.editRevision, mode: "local", boundaryStale: false, ...applied.patch };
+    // 差し替えた帯にも、strict の最終判定を掛ける（MaplatTin#134）。つぶれた三角形が残る網は、strict と
+    // 報告しない（網は差し替えた後なので、元へは戻さない。次の `updateTin()` が全部を組み直す）
+    const status = this.mesh.hasCollapsedTriangles() ? Tin.STATUS_ERROR : applied.patch.strict_status;
+    this.afterLocalEdit(status, false);
+    return { revision: this.editRevision, mode: "local", boundaryStale: false, ...applied.patch, strict_status: status };
   }
 
   /** 局所更新を当てた後の、Tin の状態の更新。 */
@@ -979,7 +996,9 @@ export class Tin extends Transform {
     }
     const { mesh } = model;
     const audit = mesh.audit();
-    evidence.badTriangles = audit.bad.length;
+    // ok でない三角形（向きが逆・面積 0）が無くても、つぶれた三角形（strict の最終判定と同じ幅。MaplatTin#134）が
+    // 残るなら、1 件と数える（そのまま保存してよい網ではない）
+    evidence.badTriangles = audit.bad.length + (audit.bad.length === 0 && model.hasCollapsedTriangles() ? 1 : 0);
     evidence.forwFolds = audit.forwFolds;
     evidence.nonManifoldEdges = audit.nonManifoldEdges;
     evidence.indexMatches = audit.indexMatches && audit.badMatches && audit.orphanVertices === 0;
@@ -1158,10 +1177,18 @@ export class Tin extends Transform {
     return false;
   }
 
-  /** 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。 */
-  private hasCollapsedTriangles(): boolean {
+  /**
+   * 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。
+   *
+   * @param withBoundaryVertex true なら、補助頂点を含む三角形だけを見る
+   */
+  private hasCollapsedTriangles(withBoundaryVertex = false): boolean {
     // forw の三角形は、紙の面の座標（geometry）と地理面の座標（properties の geom）を両方持つ
     for (const tri of (this.tins?.forw?.features ?? []) as Tri[]) {
+      if (
+        withBoundaryVertex &&
+        !(["a", "b", "c"] as PropertyTriKey[]).some((key) => String(tri.properties![key].index).startsWith("b"))
+      ) continue;
       const ring = tri.geometry!.coordinates[0] as [number, number][];
       if (isCollapsedTriangle([ring[0], ring[1], ring[2]])) return true;
       const counter = (["a", "b", "c"] as PropertyTriKey[]).map(
@@ -1445,11 +1472,66 @@ export class Tin extends Transform {
     this.meshFailure = undefined;
     this.meshAhead = false;
     this.bandStale = false;
+    this.ringClearance = false;
     this.rebuildAll();
     // つぶれた三角形の手当てと、strict の最終判定（MaplatTin#131）。組み直しの手順が全部済んでから、
     // つぶれた三角形を補完点で消し、それでも残るなら strict と報告しない。auto は loose の三角網へ組み直す
     this.relieveCollapsedTriangles();
-    if (this.finalizeStrictStatus()) this.rebuildAll(Tin.MODE_LOOSE);
+    // 輪の辺が点を通る形のつぶれ（MaplatTin#133）は、輪を広げて組み直す。済まなければ、最終判定へ進む
+    if (!this.retryWithRingClearance() && this.finalizeStrictStatus()) this.rebuildAll(Tin.MODE_LOOSE);
+    this.finishUpdate();
+  }
+
+  /**
+   * 輪の手当て（MaplatTin#133）: 補助頂点を含むつぶれた三角形が残るとき、輪を、いちばん外の点の外側へ余裕を
+   * 取って広げて、全部を組み直す。
+   *
+   * 輪は、地理面でいちばん外の点をちょうど通るまで広げる（boundary-vertices.ts の `checkAndAdjustVerticesN`）。
+   * 辺の上の補助頂点は、広げた四隅の多角形の辺の上に置くので、その点と、同じ辺の上の補助頂点は一直線に並び、
+   * それらを頂点にする三角形は地理面でつぶれる。外周の辺の上なので、補完点では消せない。余裕を取れば、点は
+   * 輪の内側に入り、三角形は面積を持つ。
+   *
+   * 余裕を取るのは、つぶれた三角形が残る入力だけ（残らない入力の出力は変えない）。組み直した網が strict で、
+   * つぶれた三角形が無いときだけ採る。そうでなければ、余裕を取らない網へ戻す（今までと同じ報告になる）。
+   *
+   * @returns 最終判定まで済んだら true（余裕を取った網を採った。または、採れずに auto で loose へ組み直した）。
+   *   false なら、呼び出し側が最終判定をする（手当てが要らない・strict 指定で余裕を取らない網へ戻した）
+   */
+  private retryWithRingClearance(): boolean {
+    if (this.useV2Algorithm || this.strict_status !== Tin.STATUS_STRICT) return false;
+    // world file 外周の輪は world file から決まり、広げない
+    if (this.compiledOuter?.outerTransform === "worldFile") return false;
+    if (!this.hasCollapsedTriangles(true)) return false;
+    this.ringClearance = true;
+    let adopted = false;
+    try {
+      this.rebuildAll();
+      this.relieveCollapsedTriangles();
+      adopted = this.isStrict() && !this.hasCollapsedTriangles();
+    } catch {
+      // 余裕を取った輪で組めなければ、採らない
+    }
+    if (adopted) {
+      if (this.lastBoundaryDiagnostics) {
+        this.lastBoundaryDiagnostics = { ...this.lastBoundaryDiagnostics, ringClearance: true };
+      }
+      return true;
+    }
+    this.ringClearance = false;
+    if (this.strictMode === Tin.MODE_STRICT) {
+      // 余裕を取らない網へ戻す（同じ入力を同じ手順で組むので、最初の網と同じになる）。最終判定は呼び出し側
+      this.rebuildAll();
+      this.relieveCollapsedTriangles();
+      return false;
+    }
+    // auto は、余裕を取らない strict の網へは戻さない（つぶれた三角形が残る網なので、最終判定がすぐに捨てて
+    // loose へ組み直す）。ここで loose へ組み直す
+    this.rebuildAll(Tin.MODE_LOOSE);
+    return true;
+  }
+
+  /** `updateTin()` の最後: 局所更新のスイッチが入っていれば、採用した三角網を取り込む。 */
+  private finishUpdate(): void {
     // 局所更新のスイッチが入っているときだけ、採用した三角網を取り込む（三角網そのものは変えない）
     if (this.incremental) {
       const imported = meshFromCompiled(this.getCompiled(), this.pointsSet!.edges as Edge[], {
@@ -1599,6 +1681,7 @@ export class Tin extends Transform {
       maxx,
       miny,
       maxy,
+      ...(this.ringClearance ? { clearance: true } : {}),
     };
 
     // strict にならないときの補助頂点の手当て（MaplatTin#98）。strict または auto で、最初の組み立てで外周が

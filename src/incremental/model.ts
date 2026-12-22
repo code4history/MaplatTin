@@ -8,6 +8,7 @@ import type { Position } from "geojson";
 import { worldFileToCrs, type Edge, type EdgeSet, type PointSet, type WorldFile } from "@maplat/transform";
 import { orient2d } from "robust-predicates";
 import { convexHullEdges } from "../hull-edges.ts";
+import { isCollapsedTriangle } from "../strict-overlap.ts";
 import { BandStats } from "./band.ts";
 import type { SupplementPair, SupplementPairRecord } from "../supplement-pairs.ts";
 import type { CompiledWithSupplement } from "../tin.ts";
@@ -21,6 +22,30 @@ import {
   type EdgeId,
   type PointId
 } from "./mesh.ts";
+
+/** {@link needlePairs} で、2 頂点を「同じ位置」とみなす、三角形の辺の長さに対する距離の割合。 */
+const NEEDLE_RATIO = 1e-6;
+
+/**
+ * 三角形の 3 頂点のうち、両面でほぼ同じ位置にある 2 頂点の組（2 頂点の距離が、両面とも、残りの頂点までの距離の
+ * {@link NEEDLE_RATIO} 以下）。古い保存物の中継点の重なりは、この割合が 1e-9 以下。片方の面だけでつぶれた
+ * 三角形（もう片方の面では面積を持つ）は、面積を持つ面で 2 頂点が離れているので、組にならない。
+ * 組は、頂点の id を小さい順に並べた鍵（`小:大`）で返す。
+ */
+function needlePairs(ids: readonly number[], corners: readonly { forw: Position; bakw: Position }[]): string[] {
+  const distance = (p: Position, q: Position) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const pairs: string[] = [];
+  for (let k = 0; k < 3; k++) {
+    const [p, q, r] = [corners[k], corners[(k + 1) % 3], corners[(k + 2) % 3]];
+    const near = (["forw", "bakw"] as const).every(
+      (plane) => distance(p[plane], q[plane]) <= NEEDLE_RATIO * Math.max(distance(p[plane], r[plane]), distance(q[plane], r[plane]))
+    );
+    if (near) pairs.push(pairKey(ids[k], ids[(k + 1) % 3]));
+  }
+  return pairs;
+}
+
+const pairKey = (a: number, b: number): string => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
 /** 網を取り込めない理由。 */
 export type ImportFailure =
@@ -128,6 +153,11 @@ export class MeshModel {
   centroid?: { forw: Position; bakw: Position };
   /** 補完点の鍵の続き番号 */
   nextSupplement = 0;
+  /**
+   * 保存物を戻したときに、両面でほぼ同じ位置にあった 2 頂点の組（頂点の id の鍵。{@link markLegacyNeedles}）。
+   * 戻した保存物だけが持つ。{@link hasCollapsedTriangles} は、この組を持つ三角形のつぶれだけを数えない。
+   */
+  private legacyNeedles?: Set<string>;
   private bandStats?: BandStats | null;
 
   /**
@@ -191,6 +221,64 @@ export class MeshModel {
         bakw: copyPosition(bakw)
       };
     });
+  }
+
+  /**
+   * 補完点の記録に、指す先の無いもの（補完点そのもの・分けた辺の端・載っていた点のどれかが、網に無い）が
+   * あるか。局所の編集の歯止め（MaplatTin#134）: あれば、その網は書き出せないので、全部組み直しへ落とす。
+   */
+  hasDanglingSupplements(): boolean {
+    const { vertices } = this.mesh;
+    return this.supplements.some(
+      (supplement) =>
+        !vertices.has(supplement.vertex) ||
+        supplement.edge.some((end) => !vertices.has(end)) ||
+        (supplement.anchor !== undefined && !vertices.has(supplement.anchor))
+    );
+  }
+
+  /**
+   * 保存物を戻した網の、今ある針（両面でほぼ同じ位置にある 2 頂点の組。{@link needlePairs}）を控える。
+   * 古い版が保存した compiled には、必須エッジの同じ折れ点から、数 ULP だけ離れた中継点が 2 つできているものがあり、
+   * その 2 点を持つ三角形は、座標の大きい面では、つぶれの幅の内側に入る（{@link hasCollapsedTriangles}）。
+   * 控えるのは、戻した時点にある組だけ。編集で新しくできた組（対応点を、既にある点のごく近くへ足した、など）は、
+   * 控えないので、つぶれと数える。
+   */
+  markLegacyNeedles(): void {
+    const { mesh } = this;
+    const pairs = new Set<string>();
+    for (const triangle of mesh.triangles.values()) {
+      const corners = triangle.map((vertex) => mesh.vertices.get(vertex)!);
+      for (const key of needlePairs(triangle, corners)) pairs.add(key);
+    }
+    this.legacyNeedles = pairs;
+  }
+
+  /**
+   * 片方の面でつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が、網にあるか。`Tin#updateTin()` の
+   * strict の最終判定（MaplatTin#131）と同じ判定（幅は座標の大きさと広がりに比例）。局所の編集は、新しい
+   * 三角形を面積の絶対値（2×面積 ≥ 1e-6）で受け入れるので、編集の後にこれで確かめる（MaplatTin#134）。
+   *
+   * 保存物を戻したときからある針（{@link markLegacyNeedles}）の三角形だけは数えない。古い版が保存した compiled
+   * には、必須エッジの同じ折れ点から、数 ULP だけ離れた中継点が 2 つできているものがあり、その 2 点を持つ三角形は、
+   * 両面で同じように細い（片方の面だけでつぶれた形ではなく、向きも両面で合う）が、座標の大きい面では、つぶれの
+   * 幅の内側に入る。これを数えると、そういう保存物を戻した網への局所の編集が毎回全部組み直しへ落ち、保存物を戻して
+   * 編集を続け、そのまま保存し直す経路（`collectIncrementalEvidence`）が使えなくなる。編集で新しくできた針は数える
+   * （対応点を既にある点のごく近くへ足すと、局所では strict と報告され、全部組み直しは strict_error になる食い違いが
+   * 出るため）。全部組み直し（`updateTin()`）の最終判定は、今までどおり、この針も数える。
+   */
+  hasCollapsedTriangles(): boolean {
+    const { mesh } = this;
+    for (const triangle of mesh.triangles.values()) {
+      const corners = triangle.map((vertex) => mesh.vertices.get(vertex)!);
+      for (const plane of ["forw", "bakw"] as const) {
+        if (!isCollapsedTriangle(corners.map((corner) => [corner[plane][0], corner[plane][1]]))) continue;
+        const legacy = this.legacyNeedles;
+        if (legacy && needlePairs(triangle, corners).some((key) => legacy.has(key))) continue;
+        return true;
+      }
+    }
+    return false;
   }
 
   /** 帯の判定のための量を捨てる（帯・凸包が変わったとき。次に要るときに作り直す）。 */

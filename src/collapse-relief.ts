@@ -22,8 +22,12 @@
  * どちらの面でも、X は 4 点の作る形の内側（星形の核の中）にあり、4 つの三角形は面積を持ち、向きは T2 と
  * 同じになる。T と T2 の外側の辺（A–B・B–C・C–D・D–A）は変えないので、周りの三角形には触らない。
  *
- * 足せないとき（A–C が必須エッジ・A–C の向こうに三角形が無い・補助頂点が絡む・T2 もつぶれている・
- * 作った三角形がつぶれる）は、何もしない。呼び出し側（`Tin`）が、つぶれが残る網を strict と報告しない。
+ * 隣の三角形 T2 の頂点 D は、補助頂点でもよい（必須エッジの折れ点が凸包の際でつぶれる形。MaplatTin#134）。
+ * X は補助頂点ではなく、輪の辺（補助頂点どうしの辺）は分けないので、輪は変わらない。
+ *
+ * 足せないとき（A–C が必須エッジ・A–C の向こうに三角形が無い・つぶれた三角形 T が補助頂点を含む・T2 も
+ * つぶれている・作った三角形がつぶれる）は、何もしない。T が補助頂点を含む形（輪の辺が点を通る形。
+ * MaplatTin#133）は、呼び出し側（`Tin`）が輪を広げて組み直す。それでも残る網は、strict と報告しない。
  */
 import { orient2d } from "robust-predicates";
 import type { Position } from "geojson";
@@ -164,7 +168,9 @@ function proposeRelief(
   const neighbor = around[0] === index ? around[1] : around[0];
   const T2 = triangles[neighbor];
   const d = T2.ids.findIndex((vertex) => vertex !== A.id && vertex !== C.id);
-  if (d < 0 || T2.ids.some(isBoundaryVertex)) return undefined;
+  // 隣の三角形の残りの頂点 D は、補助頂点でもよい（MaplatTin#134）。A・C は補助頂点ではないので、A–C は輪の
+  // 辺ではなく、作る三角形 (X, C, D)・(X, D, A) が持つ補助頂点は D だけ。輪の辺・輪の点の並びは変わらない
+  if (d < 0) return undefined;
   if (collapsed(T2.paper) || collapsed(T2.geo)) return undefined;
   const D = { id: T2.ids[d], flat: T2[flat][d], full: T2[full][d] };
 
