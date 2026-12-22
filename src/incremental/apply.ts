@@ -1,5 +1,5 @@
 /**
- * 編集の列を、入力（対応点・必須エッジ）と、局所更新の網に当てる（MaplatTin#100 の第 2 段 a。設計書 §9.2）。
+ * 編集の列を、入力（対応点・必須エッジ）と、局所更新の網に当てる（MaplatTin#100 の第 2 段 a）。
  */
 import type { Position } from "geojson";
 import type { EdgeSet, PointSet, VertexMode } from "@maplat/transform";

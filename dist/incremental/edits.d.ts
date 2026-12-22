@@ -56,7 +56,7 @@ export declare function crossed(mesh: IncrementalMesh, a: Position, b: Position,
 /** 編集の関数に共通の指定。 */
 export interface EditOptions {
     /**
-     * 帯を更新しなくてよい条件（§6.3）を見ない。当てた後に、呼び出し側が帯を差し替えること
+     * 帯を更新しなくてよい条件を見ない。当てた後に、呼び出し側が帯を差し替えること
      * （`refreshBand`）。帯に触れる編集を、「点の編集」と「帯の差し替え」の 2 回の差し替えで当てるときに使う。
      */
     force?: boolean;
@@ -65,8 +65,8 @@ export interface EditOptions {
  * 対応点を動かす。
  *
  * - 中継点のある必須エッジの端点は、その必須エッジの中継点が全部動く（片方の面だけを動かした場合も）。
- *   付いている必須エッジの全部を、1 回の差し替えで同時に張り替える（§4.4）。
- * - それ以外で、紙の面が変わらなければ、接続を変えずに星の三角形を判定し直す（§4.3）。
+ *   付いている必須エッジの全部を、1 回の差し替えで同時に張り替える。
+ * - それ以外で、紙の面が変わらなければ、接続を変えずに星の三角形を判定し直す。
  */
 export declare function movePoint(model: MeshModel, id: PointId, to: {
     forw?: Position;

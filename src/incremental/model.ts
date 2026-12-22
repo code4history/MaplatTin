@@ -1,5 +1,5 @@
 /**
- * 局所更新の網と、compiled の間の取り込み・書き出し（MaplatTin#100 の第 1 段 a。設計書 §9.2）。
+ * 局所更新の網と、compiled の間の取り込み・書き出し（MaplatTin#100 の第 1 段 a）。
  *
  * 網の中では、頂点を安定した id で持つ。compiled の番号（対応点の添字・`e{n}`・`b{n}`）は配列位置なので、
  * 書き出すときに 1 回だけ振り直す。
@@ -161,7 +161,7 @@ export class MeshModel {
   private bandStats?: BandStats | null;
 
   /**
-   * 帯（補助頂点・重心）を更新しなくてよいかを判定するための量（設計書 §6.3）。最初に要るときに 1 回だけ作る。
+   * 帯（補助頂点・重心）を更新しなくてよいかを判定するための量。最初に要るときに 1 回だけ作る。
    * 判定できない網（world file 外周・補助頂点の輪が閉じなかった網）では null。
    */
   band(): BandStats | null {
@@ -414,7 +414,7 @@ export class MeshModel {
       compiled.vertices_points = verticesPoints;
     }
     // 編集するまでは、取り込んだときの状態を書く。編集した後は、網の不変条件で読む
-    // （strict でない網の交差の一覧は、清書が作り直す。設計書 §3.4）
+    // （strict でない網の交差の一覧は、清書が作り直す）
     const edited = mesh.revision > 0;
     const status = edited
       ? mesh.isStrict()

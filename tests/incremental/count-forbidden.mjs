@@ -1,4 +1,4 @@
-// 採用済みの網の、禁止制約の違反の内訳を数える（設計書 §9.5 (a)・Q9）。
+// 採用済みの網の、禁止制約の違反の内訳を数える。
 //   node tests/incremental/count-forbidden.mjs
 import { Tin } from "../../src/index.ts";
 import { MAP_NAMES, MODES, mapOptions } from "./fixtures.ts";

@@ -4,7 +4,7 @@
  * 採用済みの三角網（strict・auto。接続は両面で共通）を、番号の配列と索引で持ち、範囲 R の外周の輪を
  * 固定して、輪の内側だけを差し替える（{@link IncrementalMesh#replace}）。
  *
- * strict の保証は、次の不変条件で持つ（設計書 §2・§3）。
+ * strict の保証は、次の不変条件で持つ。
  * - S1: 全部の三角形が ok（両面の向きの積が網の向き σ に等しい）。`bad` が空であることで読む
  * - S2: 網の外周 ∂M が 1 本の輪で、両面とも単純な多角形。`boundarySimple` で読む
  * - S3: 必須エッジが全部、網の辺にある
@@ -67,7 +67,7 @@ export type ReplaceFailure =
   | "forbidden"
   | "boundary";
 
-/** 磨き（§5.3）で調べる辺の数の上限（差し替えた範囲の輪の辺の数の何倍か）。 */
+/** 磨きで調べる辺の数の上限（差し替えた範囲の輪の辺の数の何倍か）。 */
 export const POLISH_FACTOR = 4;
 
 // 紙の面で正の向き（orient2d > 0）の三角形について、点が外接円の内側にあるときの incircle の符号
@@ -87,7 +87,7 @@ export interface ReplaceEdit {
   constrain?: readonly (readonly [number, number, number])[];
   /** required の印を外す辺（張り直さない。必須エッジを外す・区間を張り替えるとき） */
   release?: readonly (readonly [number, number])[];
-  /** 差し替えの後の磨き（§5.3）をしない */
+  /** 差し替えの後の磨きをしない */
   noPolish?: boolean;
   /**
    * 新しい網の外周の輪（頂点の id の列。`add` に入れた新しい補助頂点）。帯の差し替えで使う。
@@ -515,12 +515,12 @@ export class IncrementalMesh {
   // ── 差し替え ──
 
   /**
-   * 範囲 R の外周の輪を固定して、内側だけを三角形分割し直す（設計書 §5.1）。
+   * 範囲 R の外周の輪を固定して、内側だけを三角形分割し直す。
    * 失敗したときは、網を変えない。
    *
-   * 新しい三角形に okNew でないものがあれば、R' の中の辺の反転で直す（重なりの解消。§5.2）。禁止制約の
+   * 新しい三角形に okNew でないものがあれば、R' の中の辺の反転で直す（重なりの解消）。禁止制約の
    * 三角形が増えたら、違反の三角形の所だけ反転で直し、反転した辺に protect を付ける。それでも残れば
-   * "notStrict"・"forbidden" で失敗する。差し替えの後に、輪の辺を上限つきで磨く（§5.3）。
+   * "notStrict"・"forbidden" で失敗する。差し替えの後に、輪の辺を上限つきで磨く。
    */
   replace(range: ReadonlySet<number>, edit: ReplaceEdit = {}): ReplaceResult {
     const fail = (reason: ReplaceFailure): ReplaceResult => ({
@@ -609,7 +609,7 @@ export class IncrementalMesh {
         constraints.push([local.get(u)!, local.get(v)!]);
       }
     }
-    // R の中にある required・hull の辺（protect は張らない。§5.2）と、新しく張る辺
+    // R の中にある required・hull の辺（protect は張らない）と、新しく張る辺
     const kept = new Map<number, [number, number]>();
     const interiorKeys = new Set<number>();
     const released = new Set(
@@ -868,7 +868,7 @@ export class IncrementalMesh {
     }
     this.revision++;
 
-    // 9. 磨き（§5.3）: 輪の辺を、上限つきで Delaunay に近づける。R の外の三角形を置き換えるので、同じ帳簿に入れる
+    // 9. 磨き: 輪の辺を、上限つきで Delaunay に近づける。R の外の三角形を置き換えるので、同じ帳簿に入れる
     const gone = new Set(removedIds);
     const born = new Set(addedIds);
     let polishFlips = 0;
@@ -953,7 +953,7 @@ export class IncrementalMesh {
   }
 
   /**
-   * 磨き（§5.3）: 与えた辺から始めて、制約（required・hull・protect）でなく、外接円の条件を満たさない辺を
+   * 磨き: 与えた辺から始めて、制約（required・hull・protect）でなく、外接円の条件を満たさない辺を
    * 反転する。反転したら、四辺形の外周の 4 辺を調べ直す。調べる辺の数の上限で止める（全体を回らない）。
    * 外接円の判定は厳密な不等号（同じ円の上の 4 点では反転しない。往復して止まらなくなるのを防ぐ）。
    *
@@ -994,7 +994,7 @@ export class IncrementalMesh {
   }
 
   /**
-   * 接続を変えずに、頂点の座標だけを変える（地理面だけの移動。設計書 §4.3）。星の三角形の `bad` を
+   * 接続を変えずに、頂点の座標だけを変える（地理面だけの移動）。星の三角形の `bad` を
    * 判定し直す。採ってよいかどうか（星の三角形が全部 okNew か）は、呼び出し側が先に確かめる。
    */
   relocate(vertex: number, forw: Position, bakw: Position): void {

@@ -1,5 +1,5 @@
 /**
- * 局所更新の受け渡しの型（MaplatTin#100。設計書 §9.2）。第 1 週は型だけを固定する
+ * 局所更新の受け渡しの型（MaplatTin#100）。第 1 週は型だけを固定する
  * （`Tin#applyEdits` は第 2 週）。Editor の状態つき worker と、表示用の網が、この型を前提にする。
  */
 import type { Position } from "geojson";

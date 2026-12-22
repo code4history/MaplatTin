@@ -19,7 +19,7 @@ export type CompiledWithSupplement = CompiledTransformData & {
     supplementPairs?: SupplementPairRecord[];
     /**
      * 無ければ、全部組み直し（清書）の産物。`"incremental"` は、局所更新の網をそのまま保存した特例
-     * （同じ対応点から全部を組み直すと、同じ三角網にならない。MaplatTin#100・設計書 §9.5）。
+     * （同じ対応点から全部を組み直すと、同じ三角網にならない。MaplatTin#100）。
      * 読み手（MaplatTransform・MaplatCore）は無視してよい。
      */
     meshOrigin?: "incremental";
@@ -42,7 +42,7 @@ export type RestoreFailure = ImportFailure
  | "forbidden"
 /** 補助頂点の扇形の角度が、補助頂点と重心から計算し直した値と合わない */
  | "verticesParams";
-/** 局所更新の網を保存してよいかの証拠（設計書 §9.5 の条件 (a)(b) と、診断 (d)）。 */
+/** 局所更新の網を保存してよいかの証拠。 */
 export interface IncrementalEvidence {
     /** 条件を全部満たす（`compiled` を、特例として保存してよい） */
     eligible: boolean;
@@ -310,7 +310,7 @@ export declare class Tin extends Transform {
     /** コンパイルされた設定を基底クラスで復元し、外周方式を次の生成にも引き継ぐ。 */
     setCompiled(compiled: CompiledTransformData | CompiledLegacy): void;
     /**
-     * 保存した compiled から、三角網と局所更新の網を戻す（MaplatTin#100。設計書 §9.5 (c)）。三角形分割はしない。
+     * 保存した compiled から、三角網と局所更新の網を戻す（MaplatTin#100 (c)）。三角形分割はしない。
      *
      * 局所更新の網をそのまま保存した特例（`meshOrigin: "incremental"`）の地図は、`updateTin()` で開くと、
      * 清書と同じ strict_error に戻る。この口で開けば、保存した strict な網から、局所更新を続けられる。
@@ -346,7 +346,7 @@ export declare class Tin extends Transform {
         reason: RestoreFailure;
     };
     /**
-     * 帯（補助頂点・重心）を、今の内側の点から作り直す（保存の直前に、帯を最新にするために呼ぶ。設計書 §9.5 (a)）。
+     * 帯（補助頂点・重心）を、今の内側の点から作り直す（保存の直前に、帯を最新にするために呼ぶ (a)）。
      * スイッチ `incrementalBand` が要る。成り立てば差分を返し、成り立たなければ（スイッチが切れている・網が無い・
      * どの余白でも strict な帯にならない）何も変えずに undefined を返す。
      */
@@ -354,7 +354,7 @@ export declare class Tin extends Transform {
     /** 局所更新を当てた後の、Tin の状態の更新。 */
     private afterLocalEdit;
     /**
-     * 局所更新の網を、そのまま保存してよいかの証拠を集める（設計書 §9.5 の条件 (a)(b) と診断 (d)）。
+     * 局所更新の網を、そのまま保存してよいかの証拠を集める。
      * 清書（別のインスタンスでの全部組み直し）が strict にならず、この網が strict のときに使う。
      *
      * 網の全部を数え直し（差分管理の値を信用しない）、書き出した compiled を Transform で読み直して対応点の往復を
