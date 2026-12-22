@@ -100,7 +100,7 @@ export declare class MeshModel {
     private legacyNeedles?;
     private bandStats?;
     /**
-     * 帯（補助頂点・重心）を更新しなくてよいかを判定するための量（設計書 §6.3）。最初に要るときに 1 回だけ作る。
+     * 帯（補助頂点・重心）を更新しなくてよいかを判定するための量。最初に要るときに 1 回だけ作る。
      * 判定できない網（world file 外周・補助頂点の輪が閉じなかった網）では null。
      */
     band(): BandStats | null;

@@ -139,7 +139,7 @@ export interface SupplementCandidate {
     variants: SupplementRay[][];
 }
 /**
- * 外れた凸包の辺 A–B に足す点の候補を決める（設計書 §2.2）。
+ * 外れた凸包の辺 A–B に足す点の候補を決める。
  * 地理の面で A′–B′ の外へ出る点の集まり S から、いちばん凹んだ所 P\* を取り、P\* から弦へ下ろした足の
  * 紙の面の位置を、弦の長さ × ε だけ外へ出して Q にする。S が空なら弦の中点。
  */
@@ -148,8 +148,8 @@ export declare function proposeSupplementCandidate(analysis: MeshAnalysis, [i, j
     epsilon?: number | undefined;
 }): SupplementCandidate | undefined;
 /**
- * 補完点の地理の位置を、紙の面でその点を囲む輪（その点を頂点にする三角形の対辺）の核の中に決め直す
- * （設計書 §2.3）。半直線 `foot + s·normal` の上で、輪の辺ごとの半平面の共通部分 `[lo, hi]` を求め、
+ * 補完点の地理の位置を、紙の面でその点を囲む輪（その点を頂点にする三角形の対辺）の核の中に決め直す。
+ * 半直線 `foot + s·normal` の上で、輪の辺ごとの半平面の共通部分 `[lo, hi]` を求め、
  * 下限から少し外の高さを選ぶ。位置が変わると輪が変わるので、変わらなくなるまで（最大
  * `maxIterations` 回、既定は `MAX_KERNEL_FIT_ITERATIONS`）繰り返す。`maxIterations: 1` なら、1 回測って
  * 高さを決めるだけ（確かめの測り直しをしない。決めた高さで組んで通れば、それで足りる）。
@@ -222,7 +222,7 @@ export interface SupplementOutcome<T> {
     diagnostics: SupplementDiagnostics;
 }
 /**
- * 外れた凸包の辺に補完点を足して、strict の三角網を組み直す（設計書 §2.4）。
+ * 外れた凸包の辺に補完点を足して、strict の三角網を組み直す。
  *
  * 1. 外れた辺ごとの候補（各 1 点）を全部足して試す。strict になり、足した点が全部効いていれば採用。
  *    strict を壊した点・効かない点が分かるときは、その点だけを外して、残りをもう一度まとめて試す。

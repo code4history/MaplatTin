@@ -1,4 +1,4 @@
-// 局所で済まなかった移動を、全部組み直すとどうなるかを測る（設計書 §7.2 の E1 の材料）。
+// 局所で済まなかった移動を、全部組み直すとどうなるかを測る。
 //   node tests/incremental/measure-fallback.mjs [地図] [件数]
 import { Tin, movePoint } from "../../src/index.ts";
 import { mapOptions } from "./fixtures.ts";

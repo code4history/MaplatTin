@@ -12,7 +12,7 @@ import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 //
 // 受け入れ: 全部の実地図で、strict・食い込み・変換の精度が、今と同じかそれ以上。
 // 基準（今の手順の食い込み）は rebuild-baseline.json（作り方は compare-rebuild.mjs --json）。
-// 三角形の集合は、今の手順と同じとは限らない（設計書 §7.1）。
+// 三角形の集合は、今の手順と同じとは限らない。
 
 const TIMEOUT = REAL_DATA_TIMEOUT_MS * 3;
 const baseline: Record<string, { status: string; forw: number; bakw: number; supplements: number; ring: number }> =

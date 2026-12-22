@@ -73,7 +73,7 @@ function build(job: Job): { compiled: string; edgeNodes: string; edgeNodesCount:
   const edges = job.edges as Parameters<Tin["setEdges"]>[0] | undefined;
   if (edges?.length) tin.setEdges(edges);
   // 必須エッジの中継点（この変更が守る範囲）は generatePointsSet() の直後に取る。
-  // 1 月トレインの補完点（supplement-pairs）は updateTin() の中で edgeNodes の末尾に足されるため。
+  // 補完点（supplement-pairs）は updateTin() の中で edgeNodes の末尾に足されるため。
   tin.generatePointsSet();
   const edgeNodes = JSON.stringify(tin.edgeNodes ?? []);
   const edgeNodesCount = tin.edgeNodes?.length ?? 0;
@@ -107,8 +107,8 @@ describe("実地図 48 通り: master と出力が変わらない", { timeout: 6
   it.each(jobs.map((j) => [j.name, j] as const))("%s: getCompiled() と edgeNodes が一致", (_name, job) => {
     const actual = build(job);
     const want = expected[job.name];
-    // 1 月トレイン（jan27/*）は v3 の getCompiled() の出力を意図して変える（禁止制約・外側の変換など）。
-    // fixture の compiled の値は master 時点のものなので、トレインの積み上げでは v3 の compiled は比べない。
+    // 補完点の追加は v3 の getCompiled() の出力を意図して変える（禁止制約・外側の変換など）。
+    // fixture の compiled の値は master 時点のものなので、v3 の compiled は比べない。
     // v2 の compiled と、全 48 通りの edgeNodes（この変更が守る範囲）は比べる。
     if (job.name.endsWith("/v3")) {
       expect({ edgeNodes: actual.edgeNodes, edgeNodesCount: actual.edgeNodesCount }).toEqual({

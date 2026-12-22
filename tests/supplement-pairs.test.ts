@@ -16,9 +16,8 @@ import {
 } from "./supplement-fixtures.ts";
 
 // #89: strict と両立しない凸包の辺に、システムが補完点（supplementPairs）を足す。
-// 受け入れ条件の番号は、設計書（2026-11-26-jan27-tin-89-auxiliary-pairs-design.md）の §9。
 
-/** 補完点が付く 6 枚。[地図, 補完点の数の上限（設計書 §9 の 3）] */
+/** 補完点が付く 6 枚。[地図, 補完点の数の上限] */
 const SIX_MAPS = [
   ["1932_nobeoka", 4],
   ["tatebayashi_castle_akimoto", 4],
@@ -314,7 +313,7 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "miesan_ginza_map"]
   });
 });
 
-// 設計書 §10: 「まとめて」が通らず、辺ごとに試す経路・何も採用しない経路を、実データの GCP の部分集合で通す。
+// 「まとめて」が通らず、辺ごとに試す経路・何も採用しない経路を、実データの GCP の部分集合で通す。
 // 部分集合は、seed 付きの乱数（mulberry32）の Fisher–Yates で決まる（地図・seed・点数は、この経路を通ることを探して固定した）。
 function subsetPoints(name: string, seed: number, size: number): NonNullable<Options["points"]> {
   let state = seed | 0;
@@ -610,7 +609,7 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bu
   }
 );
 
-// 設計書 §10: サブマップ（bounds あり）。V3 は bounds を対応点の内外の検査にしか使わないので、
+// サブマップ（bounds あり）。V3 は bounds を対応点の内外の検査にしか使わないので、
 // bounds の外へ出る補完点があっても害は無いはず。
 describe("サブマップ（bounds あり）", () => {
   it("延岡のサブマップ（1932_nobeoka_sub0）は、補完の手順では strict に戻せず、補完の手順に入らない（#91 と同じ）。既定では、その後の辺の反転の探索が strict にする", () => {

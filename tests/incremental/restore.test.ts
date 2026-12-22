@@ -6,7 +6,7 @@ import { ulp } from "../../src/edge-nodes.ts";
 import { fitWorldFile, mapOptions } from "./fixtures.ts";
 import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 
-// MaplatTin#100 の特例の保存（設計書 §9.5）: 清書が strict にならず、局所更新の網が strict のとき、
+// MaplatTin#100 の特例の保存: 清書が strict にならず、局所更新の網が strict のとき、
 // 局所更新の網をそのまま保存する。
 // - Tin#restoreMesh(compiled): 保存した compiled から、三角網と局所更新の網を戻す（三角形分割はしない）
 // - Tin#refreshBand(): 保存の直前に、帯を最新にする

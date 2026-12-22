@@ -27,7 +27,7 @@ import { REAL_DATA_TIMEOUT_MS } from "../timeouts.ts";
 // T4: 局所で済まない編集は失敗を返し、網は変わらない（その後も編集できる。全部組み直しの結果を取り込み直せる）。
 //
 // 編集の種類: 対応点の追加・削除・移動（必須エッジの端点・地理面だけの移動を含む）、必須エッジの追加・削除、
-// 折れ点の差し替え。帯（補助頂点・重心）を更新しなくてよい条件（§6.3）を満たさない編集は "unsupported"。
+// 折れ点の差し替え。帯（補助頂点・重心）を更新しなくてよい条件を満たさない編集は "unsupported"。
 
 const TIMEOUT = REAL_DATA_TIMEOUT_MS * 6;
 
@@ -362,7 +362,7 @@ describe("T3: 判定基準の突き合わせ", () => {
     expect(thin).toBe(1);
     expect(mesh.bad.size).toBe(0);
     expect(sweepKinks(mesh)).toBe(0);
-    // 採用済みの strict の網には、禁止制約の違反が無い（設計書 §9.5 (a)。診断の 30 は探索の時点の両面の合計）
+    // 採用済みの strict の網には、禁止制約の違反が無い
     expect([mesh.forbiddenBoundary, mesh.forbiddenEdge]).toEqual([0, 0]);
   }, TIMEOUT);
 
