@@ -25,6 +25,7 @@ Either `bounds` or `wh` must be specified.
 | Property | Type | Description |
 |---|---|---|
 | `boundaryDiagnostics` | `BoundaryDiagnostics \| undefined` | Read-only diagnostics from the last V3 build for the current mesh. See [V3 boundary diagnostics](../../README.md#v3-boundary-diagnostics). |
+| `collapsedTriangles` | `CollapsedTriangle[]` | Read-only list of the collapsed triangles (three points collinear on one plane only) that remain in the current mesh. Each item is `{ vertices, forw, bakw, planes }`; empty when there is none. It tells why and where a mesh without crossings is `strict_error`. See [Remaining collapsed triangles](../../README.md#remaining-collapsed-triangles-tincollapsedtriangles). |
 
 ## Methods
 

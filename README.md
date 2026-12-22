@@ -232,6 +232,29 @@ the reported diagnostics come from the extrapolation search.
 `getCompiled()` omits these diagnostics. The property is `undefined` for V2
 and after loading a compiled TIN.
 
+### Remaining collapsed triangles (`tin.collapsedTriangles`)
+
+When `strict_status` is `strict_error` although there is no crossing at all, a triangle whose three points are
+collinear on one plane only (a collapsed triangle) could not be removed, even with a supplement pair. The list of
+crossings (`kinks`) is empty in that case, so read the reason and the place from `tin.collapsedTriangles`.
+
+```ts
+for (const { vertices, forw, bakw, planes } of tin.collapsedTriangles) {
+  // vertices: indices of the 3 vertices (a number for a GCP, "e{n}" for an intermediate node or a
+  //           supplement pair, "b{n}" for an auxiliary vertex)
+  // forw / bakw: the 3 vertices on the paper plane / the geographic plane (internal coordinates, as in compiled)
+  // planes: the plane(s) on which the 3 points are collinear ("forw", "bakw")
+}
+```
+
+- The test is the one the final `strict` verdict uses (exact orientation, width
+  `64 × ε × coordinate magnitude × spread`). Callers do not need to re-implement it.
+- It works on a mesh built by `updateTin()`, a mesh loaded with `setCompiled()`, and a mesh after local edits.
+- It is an empty array when no collapsed triangle remains. It is also empty for V2 (`useV2Algorithm: true`), for a
+  `loose` mesh, and before any mesh exists (a `loose` mesh is triangulated independently on each plane, so a collapse
+  on one plane does not break the inverse transform).
+- `getCompiled()` does not write it (it can always be derived from the mesh).
+
 ### Incremental updates (`incremental` and `incrementalBand` off by default)
 
 Editing one GCP normally rebuilds the whole triangulation in `updateTin()`. The incremental

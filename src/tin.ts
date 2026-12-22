@@ -68,6 +68,7 @@ import { findIntersectionsUpTo, MAX_KINKS_PER_DIRECTION } from "./kinks.ts";
 import { insertSearchIndex } from "./searchutils.ts";
 import { counterPoint, createPoint, vertexCalc } from "./vertexutils.ts";
 import { isCollapsedTriangle, resolveOverlaps } from "./strict-overlap.ts";
+import { findCollapsedTriangles, type CollapsedTriangle } from "./collapsed-triangles.ts";
 import { reliefEdgeKey, relieveCollapsedTriangles, type ReliefTriangle } from "./collapse-relief.ts";
 import { findHullCulprits } from "./hull-culprits.ts";
 import { convexHullEdges, hullEdgeKey } from "./hull-edges.ts";
@@ -510,6 +511,24 @@ export class Tin extends Transform {
   /** 現在の三角網を V3 で生成したときの外周の診断。 */
   get boundaryDiagnostics(): BoundaryDiagnostics | undefined {
     return this.tins && !this.useV2Algorithm ? this.lastBoundaryDiagnostics : undefined;
+  }
+
+  /**
+   * 今の三角網に残っている、つぶれた三角形（片方の面で 3 点が一直線に並ぶ三角形。MaplatTin#131）の一覧。
+   * 座標は内部の座標（compiled と同じ）。無ければ空。
+   *
+   * 交差が無いのに `strict_status` が `strict_error` になるのは、つぶれた三角形が消せずに残ったとき
+   * （`updateTin()` の strict の最終判定）。そのときの理由と場所を、ここで読める（交差の一覧 `kinks` は空）。
+   * 判定は最終判定と同じ（{@link isCollapsedTriangle}）。`setCompiled()` で読み込んだ三角網・局所更新を
+   * 当てた後の網にも使える。
+   *
+   * V2 の網（strict の報告につぶれを含めない）・loose の網（面ごとに独立に組むので、片方の面のつぶれは
+   * 逆変換を妨げない）・三角網がまだ無いときは、空を返す。
+   */
+  get collapsedTriangles(): CollapsedTriangle[] {
+    this.syncFromMesh();
+    if (!this.tins?.forw || this.useV2Algorithm || this.strict_status === Tin.STATUS_LOOSE) return [];
+    return findCollapsedTriangles(this.tins.forw.features as Tri[]);
   }
 
   /**

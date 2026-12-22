@@ -20,6 +20,7 @@ export type {
   SupplementPairRecord,
 } from "./supplement-pairs.ts";
 export type { BoundaryDiagnostics } from "./boundary-search.ts";
+export type { CollapsedTriangle } from "./collapsed-triangles.ts";
 export { Tin as default } from "./tin.ts";
 
 // 局所更新（MaplatTin#100）

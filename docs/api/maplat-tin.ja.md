@@ -25,6 +25,7 @@
 | プロパティ | 型 | 説明 |
 |---|---|---|
 | `boundaryDiagnostics` | `BoundaryDiagnostics \| undefined` | 現在の三角網を V3 で生成したときの読み取り専用の診断。[V3 の外周の診断](../../README.ja.md#v3-の外周の診断)を参照。 |
+| `collapsedTriangles` | `CollapsedTriangle[]` | 今の三角網に残っている、つぶれた三角形（片方の面で 3 点が一直線に並ぶ三角形）の読み取り専用の一覧。各要素は `{ vertices, forw, bakw, planes }`。無ければ空。交差が無いのに `strict_error` になったときの理由と場所。[残ったつぶれた三角形の一覧](../../README.ja.md#残ったつぶれた三角形の一覧tincollapsedtriangles)を参照。 |
 
 ## メソッド
 

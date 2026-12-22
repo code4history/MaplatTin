@@ -1,6 +1,7 @@
 import { Feature, Point, Position } from 'geojson';
 import { Transform, CompiledLegacy, CompiledTransformData, Edge, EdgeSet, EdgeSetLegacy, PointSet, StrictMode, StrictStatus, VertexMode, WorldFile, YaxisMode } from '@maplat/transform';
 import { BoundaryDiagnostics } from "./boundary-search.js";
+import { CollapsedTriangle } from "./collapsed-triangles.js";
 import { SupplementDiagnostics, SupplementPair, SupplementPairRecord } from "./supplement-pairs.js";
 import { PointsSetBD } from "./types/tin.js";
 import { ImportFailure, MeshModel } from "./incremental/model.js";
@@ -228,6 +229,19 @@ export declare class Tin extends Transform {
     transform(apoint: number[], backward?: boolean, ignoreBounds?: boolean): number[] | false;
     /** 現在の三角網を V3 で生成したときの外周の診断。 */
     get boundaryDiagnostics(): BoundaryDiagnostics | undefined;
+    /**
+     * 今の三角網に残っている、つぶれた三角形（片方の面で 3 点が一直線に並ぶ三角形。MaplatTin#131）の一覧。
+     * 座標は内部の座標（compiled と同じ）。無ければ空。
+     *
+     * 交差が無いのに `strict_status` が `strict_error` になるのは、つぶれた三角形が消せずに残ったとき
+     * （`updateTin()` の strict の最終判定）。そのときの理由と場所を、ここで読める（交差の一覧 `kinks` は空）。
+     * 判定は最終判定と同じ（{@link isCollapsedTriangle}）。`setCompiled()` で読み込んだ三角網・局所更新を
+     * 当てた後の網にも使える。
+     *
+     * V2 の網（strict の報告につぶれを含めない）・loose の網（面ごとに独立に組むので、片方の面のつぶれは
+     * 逆変換を妨げない）・三角網がまだ無いときは、空を返す。
+     */
+    get collapsedTriangles(): CollapsedTriangle[];
     /**
      * システムが足した補完点の一覧（今の三角網のもの）。座標は内部の座標（`edgeNodes` と同じ）。
      * 人間の対応点（`points`）には入らない。`updateTin()` のたびに、対応点だけから作り直される。
