@@ -67,7 +67,7 @@ import { findRingCulprits } from "./ring-culprits.ts";
 import { findIntersectionsUpTo, MAX_KINKS_PER_DIRECTION } from "./kinks.ts";
 import { insertSearchIndex } from "./searchutils.ts";
 import { counterPoint, createPoint, vertexCalc } from "./vertexutils.ts";
-import { resolveOverlaps } from "./strict-overlap.ts";
+import { isCollapsedTriangle, resolveOverlaps } from "./strict-overlap.ts";
 import { findCollapsedTriangles, type CollapsedTriangle } from "./collapsed-triangles.ts";
 import { reliefEdgeKey, relieveCollapsedTriangles, type ReliefTriangle } from "./collapse-relief.ts";
 import { findHullCulprits } from "./hull-culprits.ts";
@@ -78,8 +78,10 @@ import {
   countBadBandTriangles,
   replaceBand,
   tinsFromMesh,
+  tinsFromTriangles,
   type BuildMesh,
 } from "./incremental/rebuild.ts";
+import { searchStrictFlips } from "./incremental/flip-search.ts";
 import {
   addSupplementPairs,
   analyzeMesh,
@@ -202,6 +204,11 @@ export interface RebuildDiagnostics {
   adoptedLocal: boolean;
   /** 採用した局所の結果が、今の交差の数え上げと食い違ったので、今の手順だけで組み直した */
   fellBack: boolean;
+  /**
+   * 全部を組んでも strict にならなかったので、辺の反転の探索で strict にした（MaplatTin#101）。`flips` は
+   * 反転の回数、`round` は何回目のやり直しで届いたか（0 から）。探索で strict にしていなければ項目ごと無い。
+   */
+  flipSearch?: { flips: number; round: number };
 }
 
 /** 三角網を組んだ結果の状態。 */
@@ -297,6 +304,19 @@ export interface Options {
    * 第 1 段 b の帯の差し替え）。既定は false で、帯に触れる編集は全部組み直しへ落ちる。
    */
   incrementalBand?: boolean;
+  /**
+   * V3 だけ。全部を組んでも、交差が残って strict にならなかった入力で、辺の反転の探索を試す（MaplatTin#101）。
+   * 既定は true。今までの手順（重なりの解消・凸包の辺を外す・補完点・補助頂点の手当て）は、反転した後の
+   * 2 つの三角形が両方とも合格する反転だけを採るので、合格でない三角形の数が減らない反転を挟まないと届かない
+   * strict な網（局所更新を重ねると届く網が、その例）には届かない。探索は、そういう反転も採る。
+   *
+   * 試すのは、今までの手順の結果が strict_error（strict 指定）・loose（auto）になった入力だけなので、
+   * strict になる入力の出力は変わらない。届かなければ、今までの結果のまま。手間の上限は、反転の回数と、調べる
+   * 反転の候補の数で決めてあり（時計は見ない）、同じ入力からは同じ結果になる。false を渡すと試さない
+   * （今までと同じ出力）。つぶれた三角形が残って strict にならなかった入力（MaplatTin#131）には試さない。
+   * `incrementalRebuild: false`・loose 指定・V2・world file 外周の指定では、どちらでも試さない。
+   */
+  strictFlipSearch?: boolean;
 }
 
 /**
@@ -323,6 +343,8 @@ export class Tin extends Transform {
   incrementalRebuild: boolean;
   /** 帯に触れる編集を局所に当てるスイッチ（`Options#incrementalBand`）。 */
   incrementalBand: boolean;
+  /** strict にならなかった入力で、辺の反転の探索を試すスイッチ（`Options#strictFlipSearch`）。 */
+  strictFlipSearch: boolean;
   /** 局所の試行で作った三角網（採用したら、地理面の三角網を足して、交差の数え上げで確かめる）。 */
   private localTins = new WeakSet<object>();
   /** 局所の試行の結果が、今の交差の数え上げと食い違ったので、今の手順だけで組み直している。 */
@@ -333,8 +355,13 @@ export class Tin extends Transform {
 
   /** 直近の `updateTin()` の、試行の内訳（`incrementalRebuild` を入れたときだけ）。 */
   get rebuildDiagnostics(): RebuildDiagnostics | undefined {
-    return this.tins ? this.lastRebuildDiagnostics : undefined;
+    if (!this.tins || !this.lastRebuildDiagnostics) return undefined;
+    return this.lastFlipSearch
+      ? { ...this.lastRebuildDiagnostics, flipSearch: this.lastFlipSearch }
+      : this.lastRebuildDiagnostics;
   }
+  /** 直近の `updateTin()` が、辺の反転の探索で strict にしたときの、反転の回数と、やり直しの回（MaplatTin#101）。 */
+  private lastFlipSearch?: { flips: number; round: number };
   private mesh?: MeshModel;
   private meshFailure?: ImportFailure;
 
@@ -586,6 +613,7 @@ export class Tin extends Transform {
     this.incremental = options.incremental ?? false;
     this.incrementalRebuild = options.incrementalRebuild ?? true;
     this.incrementalBand = options.incrementalBand ?? false;
+    this.strictFlipSearch = options.strictFlipSearch ?? true;
     if (options.outerTransform === "worldFile") {
       if (this.useV2Algorithm) throw new Error("V2 では world file 外周を使えません");
       if (!options.worldFile) throw new Error("worldFile が必要です");
@@ -1483,14 +1511,85 @@ export class Tin extends Transform {
     this.meshFailure = undefined;
     this.meshAhead = false;
     this.bandStale = false;
+    this.lastFlipSearch = undefined;
+    const collapsed = this.buildAndFinalize();
+    // 交差が残って strict にならなかった入力だけ、辺の反転の探索で strict な網を探す（MaplatTin#101）
+    if (!collapsed) this.reachStrictByFlipSearch();
+    this.finishUpdate();
+  }
+
+  /**
+   * 全部を組み、つぶれた三角形の手当てと、strict の最終判定までを済ませる（`updateTin()` の本体）。
+   *
+   * @returns strict にならなかった理由が、つぶれた三角形（strict の最終判定）なら true。交差が残ったから・
+   *   strict になった・loose 指定、なら false
+   */
+  private buildAndFinalize(): boolean {
     this.ringClearance = false;
     this.rebuildAll();
     // つぶれた三角形の手当てと、strict の最終判定（MaplatTin#131）。組み直しの手順が全部済んでから、
     // つぶれた三角形を補完点で消し、それでも残るなら strict と報告しない。auto は loose の三角網へ組み直す
     this.relieveCollapsedTriangles();
     // 輪の辺が点を通る形のつぶれ（MaplatTin#133）は、輪を広げて組み直す。済まなければ、最終判定へ進む
-    if (!this.retryWithRingClearance() && this.finalizeStrictStatus()) this.rebuildAll(Tin.MODE_LOOSE);
-    this.finishUpdate();
+    if (this.retryWithRingClearance()) return !this.isStrict();
+    const wasStrict = this.isStrict();
+    if (this.finalizeStrictStatus()) {
+      this.rebuildAll(Tin.MODE_LOOSE);
+      return true;
+    }
+    return wasStrict && !this.isStrict();
+  }
+
+  /**
+   * 全部を組んでも strict にならなかった入力で、辺の反転の探索（incremental/flip-search.ts）を試す
+   * （MaplatTin#101）。局所更新を重ねると届く strict な網が、全体から組む手順では出てこない、という隙間を埋める。
+   *
+   * 試すのは、今までの手順の結果が、交差が残って strict_error（strict 指定）・loose（auto）になった入力だけ。
+   * strict になった入力には触らないので、その出力は変わらない。届かなければ、今までの結果のまま。
+   * 交差は無いが、つぶれた三角形が残って strict にならなかった入力（MaplatTin#131 の最終判定）には、試さない
+   * （そちらは、補完点と輪の手当てが受け持つ。呼び出し側で除く）。
+   *
+   * 探索は、紙の面の三角網（地理面へ写して、重なりを解消しきれなかったもの）から始める。auto が loose へ
+   * 切り替えた網も、紙の面の三角網は同じもの（地理面だけを別に組み直している）なので、組み直さずに、そこから
+   * 始められる。
+   *
+   * `strictFlipSearch: false`・`incrementalRebuild: false`・V2・loose 指定・world file 外周の指定では、試さない。
+   */
+  private reachStrictByFlipSearch(): void {
+    if (!this.strictFlipSearch || this.useV2Algorithm || !this.incrementalRebuild || this.requestedWorldFile) return;
+    if (this.strictMode === Tin.MODE_LOOSE) return;
+    const failed = this.strictMode === Tin.MODE_STRICT ? Tin.STATUS_ERROR : Tin.STATUS_LOOSE;
+    if (this.strict_status === failed) this.adoptFlipSearch();
+  }
+
+  /**
+   * 今の紙の面の三角網（strict_error・loose）から、辺の反転の探索で strict な網を探し、届いたら採る。
+   *
+   * 探索の判定（三角形ごとの向きと、つぶれ）とは別に、採る前に、今の交差の数え上げと、strict の最終判定
+   * （つぶれた三角形が無いこと）で確かめる。食い違えば、もとの網へ戻す。
+   *
+   * @returns 採ったら true
+   */
+  private adoptFlipSearch(): boolean {
+    if (!this.tins?.forw || !this.pointsSet) return false;
+    // 扇形の外挿の網の向きは -1（world file 外周は、ここへ来ない）
+    const build = buildMeshFromTins(
+      this.pointsSet.forw.features, this.tins.forw, this.pointsSet.edges as Edge[], this.points.length, -1,
+    );
+    if (!build) return false;
+    const found = searchStrictFlips(build.mesh, isCollapsedTriangle);
+    if (!found) return false;
+    const kept = this.captureBuild();
+    const forw = rotateVerticesTriangle(tinsFromTriangles(build, found.triangles));
+    this.tins = { forw, bakw: featureCollection(forw.features.map((tri: Tri) => counterTri(tri))) };
+    this.detectStrictKinks(1);
+    if (!this.isStrict() || this.hasCollapsedTriangles()) {
+      this.restoreBuild(kept);
+      return false;
+    }
+    this.addIndexedTin();
+    this.lastFlipSearch = { flips: found.flips, round: found.round };
+    return true;
   }
 
   /**

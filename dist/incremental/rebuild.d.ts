@@ -27,6 +27,8 @@ export declare function buildMeshFromTins(points: readonly Feature<Point>[], tin
 export declare function cloneBuildMesh(build: BuildMesh): BuildMesh;
 /** 網を、紙の面の三角網（GeoJSON。頂点の属性に地理面の座標と番号）へ書き出す。 */
 export declare function tinsFromMesh(build: BuildMesh): Tins;
+/** 網の頂点を使う三角形の並び（頂点の id の組）を、紙の面の三角網（GeoJSON）へ書き出す。 */
+export declare function tinsFromTriangles(build: BuildMesh, triangles: Iterable<readonly [number, number, number]>): Tins;
 export interface BandReplacement {
     /** 新しい補助頂点（輪の中の順） */
     vertices: readonly VertexPosition[];

@@ -48,6 +48,7 @@
 | `incremental` | `boolean` | `false` | `updateTin()` の後に、採用した網を取り込む。`applyEdits()` が内側の編集を局所に当てる |
 | `incrementalBand` | `boolean` | `false` | `applyEdits()` が、帯（補助頂点・重心）に触れる編集も局所に当てる。`refreshBand()` にも要る。world file 外周では、帯を差し替えても `centroid`・`verticesParams` は入らない。補助頂点の変化は `movedVertices`・`removedVertices` で見る |
 | `incrementalRebuild` | `boolean` | `true` | `updateTin()` の中の組み直しの繰り返しを、帯の差し替えに置き換える。`false` を渡すと、組み直しの繰り返しを今の手順のまま行う |
+| `strictFlipSearch` | `boolean` | `true` | V3 だけ。`updateTin()` が、全部を組んでも交差が残って `strict` にならなかった入力（`strict` 指定の `strict_error`・`auto` の `loose`）で、辺の反転の探索を試す（MaplatTin #101）。届けば `strict` になり、届かなければ今までの結果のまま。`strict` になる入力の出力は変えない。`false` を渡すと試さない。`incrementalRebuild: false`・`loose` 指定・V2・world file 外周の指定では、どちらでも試さない |
 
 | メソッド・プロパティ | 説明 |
 | --- | --- |
@@ -59,7 +60,7 @@
 | `collectIncrementalEvidence(rebuild?): IncrementalEvidence` | 局所更新の網を、そのまま保存してよいかの証拠を集める。網は変えない。`eligible` なら、保存する `compiled`（`meshOrigin: "incremental"` つき）が入る。全体を数え直すので、保存のときだけ呼ぶ |
 | `restoreMesh(compiled, inputs?): { ok: true } \| { ok: false; reason }` | 保存した compiled から、三角形分割をせずに、三角網と網を戻す。`inputs`（`setPoints()` と同じ座標系の対応点・必須エッジ）を渡すと、compiled と合うかも確かめる。`incremental: true` の `Tin` で呼ぶ（そうでなければ `"disabled"`）。戻せなければ理由を返す（下の「`restoreMesh()` が断った後の状態」） |
 | `meshOrigin: "incremental" \| undefined` | 今の三角網が、局所更新の網をそのまま保存したデータから来ているか。`updateTin()` で外れる |
-| `rebuildDiagnostics` | `incrementalRebuild` を入れた `updateTin()` の、試行の内訳（全部を組んだ回数・帯の差し替えで済ませた回数・今の手順だけで組み直したか） |
+| `rebuildDiagnostics` | `incrementalRebuild` を入れた `updateTin()` の、試行の内訳（全部を組んだ回数・帯の差し替えで済ませた回数・今の手順だけで組み直したか）。辺の反転の探索で `strict` にしたときは、`flipSearch: { flips, round }`（反転の回数・何回目のやり直しで届いたか）が入る |
 
 **`restoreMesh()` が断った後の状態。** `setCompiled(compiled)` をした状態（順変換はできる）で、網は持たない。印（`meshOrigin`）は外れる。
 `strict_status` は、次の 3 通り。

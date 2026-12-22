@@ -122,9 +122,17 @@ export function cloneBuildMesh(build: BuildMesh): BuildMesh {
 
 /** 網を、紙の面の三角網（GeoJSON。頂点の属性に地理面の座標と番号）へ書き出す。 */
 export function tinsFromMesh(build: BuildMesh): Tins {
+  return tinsFromTriangles(build, build.mesh.triangles.values());
+}
+
+/** 網の頂点を使う三角形の並び（頂点の id の組）を、紙の面の三角網（GeoJSON）へ書き出す。 */
+export function tinsFromTriangles(
+  build: BuildMesh,
+  triangles: Iterable<readonly [number, number, number]>
+): Tins {
   const { mesh, indexOf } = build;
   const features: Tri[] = [];
-  for (const triangle of mesh.triangles.values()) {
+  for (const triangle of triangles) {
     const [a, b, c] = triangle.map((vertex) => mesh.vertices.get(vertex)!);
     features.push({
       type: "Feature",

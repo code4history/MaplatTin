@@ -94,6 +94,14 @@ export interface RebuildDiagnostics {
     adoptedLocal: boolean;
     /** 採用した局所の結果が、今の交差の数え上げと食い違ったので、今の手順だけで組み直した */
     fellBack: boolean;
+    /**
+     * 全部を組んでも strict にならなかったので、辺の反転の探索で strict にした（MaplatTin#101）。`flips` は
+     * 反転の回数、`round` は何回目のやり直しで届いたか（0 から）。探索で strict にしていなければ項目ごと無い。
+     */
+    flipSearch?: {
+        flips: number;
+        round: number;
+    };
 }
 /**
  * Tinクラスの初期化オプション
@@ -140,6 +148,19 @@ export interface Options {
      * 第 1 段 b の帯の差し替え）。既定は false で、帯に触れる編集は全部組み直しへ落ちる。
      */
     incrementalBand?: boolean;
+    /**
+     * V3 だけ。全部を組んでも、交差が残って strict にならなかった入力で、辺の反転の探索を試す（MaplatTin#101）。
+     * 既定は true。今までの手順（重なりの解消・凸包の辺を外す・補完点・補助頂点の手当て）は、反転した後の
+     * 2 つの三角形が両方とも合格する反転だけを採るので、合格でない三角形の数が減らない反転を挟まないと届かない
+     * strict な網（局所更新を重ねると届く網が、その例）には届かない。探索は、そういう反転も採る。
+     *
+     * 試すのは、今までの手順の結果が strict_error（strict 指定）・loose（auto）になった入力だけなので、
+     * strict になる入力の出力は変わらない。届かなければ、今までの結果のまま。手間の上限は、反転の回数と、調べる
+     * 反転の候補の数で決めてあり（時計は見ない）、同じ入力からは同じ結果になる。false を渡すと試さない
+     * （今までと同じ出力）。つぶれた三角形が残って strict にならなかった入力（MaplatTin#131）には試さない。
+     * `incrementalRebuild: false`・loose 指定・V2・world file 外周の指定では、どちらでも試さない。
+     */
+    strictFlipSearch?: boolean;
 }
 /**
  * Tin (Triangulated Irregular Network) クラス
@@ -165,6 +186,8 @@ export declare class Tin extends Transform {
     incrementalRebuild: boolean;
     /** 帯に触れる編集を局所に当てるスイッチ（`Options#incrementalBand`）。 */
     incrementalBand: boolean;
+    /** strict にならなかった入力で、辺の反転の探索を試すスイッチ（`Options#strictFlipSearch`）。 */
+    strictFlipSearch: boolean;
     /** 局所の試行で作った三角網（採用したら、地理面の三角網を足して、交差の数え上げで確かめる）。 */
     private localTins;
     /** 局所の試行の結果が、今の交差の数え上げと食い違ったので、今の手順だけで組み直している。 */
@@ -174,6 +197,8 @@ export declare class Tin extends Transform {
     private ringClearance;
     /** 直近の `updateTin()` の、試行の内訳（`incrementalRebuild` を入れたときだけ）。 */
     get rebuildDiagnostics(): RebuildDiagnostics | undefined;
+    /** 直近の `updateTin()` が、辺の反転の探索で strict にしたときの、反転の回数と、やり直しの回（MaplatTin#101）。 */
+    private lastFlipSearch?;
     private mesh?;
     private meshFailure?;
     /** 対応点・必須エッジの id（`points`・`edges` の並び）。undefined は、配列の添字が id。 */
@@ -430,6 +455,38 @@ export declare class Tin extends Transform {
      * {@link updateTinAsync} を利用してください。
      */
     updateTin(): void;
+    /**
+     * 全部を組み、つぶれた三角形の手当てと、strict の最終判定までを済ませる（`updateTin()` の本体）。
+     *
+     * @returns strict にならなかった理由が、つぶれた三角形（strict の最終判定）なら true。交差が残ったから・
+     *   strict になった・loose 指定、なら false
+     */
+    private buildAndFinalize;
+    /**
+     * 全部を組んでも strict にならなかった入力で、辺の反転の探索（incremental/flip-search.ts）を試す
+     * （MaplatTin#101）。局所更新を重ねると届く strict な網が、全体から組む手順では出てこない、という隙間を埋める。
+     *
+     * 試すのは、今までの手順の結果が、交差が残って strict_error（strict 指定）・loose（auto）になった入力だけ。
+     * strict になった入力には触らないので、その出力は変わらない。届かなければ、今までの結果のまま。
+     * 交差は無いが、つぶれた三角形が残って strict にならなかった入力（MaplatTin#131 の最終判定）には、試さない
+     * （そちらは、補完点と輪の手当てが受け持つ。呼び出し側で除く）。
+     *
+     * 探索は、紙の面の三角網（地理面へ写して、重なりを解消しきれなかったもの）から始める。auto が loose へ
+     * 切り替えた網も、紙の面の三角網は同じもの（地理面だけを別に組み直している）なので、組み直さずに、そこから
+     * 始められる。
+     *
+     * `strictFlipSearch: false`・`incrementalRebuild: false`・V2・loose 指定・world file 外周の指定では、試さない。
+     */
+    private reachStrictByFlipSearch;
+    /**
+     * 今の紙の面の三角網（strict_error・loose）から、辺の反転の探索で strict な網を探し、届いたら採る。
+     *
+     * 探索の判定（三角形ごとの向きと、つぶれ）とは別に、採る前に、今の交差の数え上げと、strict の最終判定
+     * （つぶれた三角形が無いこと）で確かめる。食い違えば、もとの網へ戻す。
+     *
+     * @returns 採ったら true
+     */
+    private adoptFlipSearch;
     /**
      * 輪の手当て（MaplatTin#133）: 補助頂点を含むつぶれた三角形が残るとき、輪を、いちばん外の点の外側へ余裕を
      * 取って広げて、全部を組み直す。

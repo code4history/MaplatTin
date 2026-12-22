@@ -154,7 +154,7 @@ function sliverCounts(tin: Tin): [number, number] {
 }
 
 /** 延岡の副層（bounds を持つ）を作る。 */
-function buildNobeokaSub(strictMode: string): Tin {
+function buildNobeokaSub(strictMode: string, strictFlipSearch = true): Tin {
   const map = loadMap("1932_nobeoka") as { sub_maps: { compiled: Record<string, unknown> }[] };
   const compiled = map.sub_maps[0].compiled;
   const tin = new Tin({
@@ -162,6 +162,7 @@ function buildNobeokaSub(strictMode: string): Tin {
     strictMode: strictMode as Options["strictMode"],
     vertexMode: compiled.vertexMode as Options["vertexMode"],
     stateFull: false,
+    strictFlipSearch,
   });
   tin.setPoints(compiled.points as Parameters<Tin["setPoints"]>[0]);
   tin.setEdges(compiled.edges as Parameters<Tin["setEdges"]>[0]);
@@ -226,14 +227,30 @@ describe("points on constrained edges map onto the corresponding segment", { tim
 // （凸包の辺を制約にする前は forw・bakw とも 0）。
 // strict・auto の地図面は 0（MaplatTin#96 の前は 1。重なりの解消が、反転すると地図面に面積 0 の三角形が
 // できる四辺形も反転していた）。
+// ここまでの数は、辺の反転の探索（MaplatTin#101）を切ったときのもの。延岡の副層は、今までの手順では strict に
+// ならない（strict 指定は strict_error・auto は loose）。既定では、探索が strict にし、面積ほぼ 0 の三角形は
+// どちらの面にも残らない。
 
 describe("延岡の副層の面積がほぼ 0 の三角形", { timeout: REAL_DATA_TIMEOUT_MS }, () => {
   it.each([
-    ["strict", [0, 2]],
-    ["auto", [0, 0]],
-    ["loose", [3, 0]]
-  ] as const)("%s: forw・bakw は %j 個", (mode, expected) => {
-    expect(sliverCounts(buildNobeokaSub(mode))).toEqual(expected);
+    ["strict", [0, 2], "strict_error"],
+    ["auto", [0, 0], "loose"],
+    ["loose", [3, 0], "loose"]
+  ] as const)("辺の反転の探索を切る・%s: forw・bakw は %j 個（%s）", (mode, expected, status) => {
+    const tin = buildNobeokaSub(mode, false);
+    expect(tin.strict_status).toBe(status);
+    expect(sliverCounts(tin)).toEqual(expected);
+  });
+
+  it.each([
+    ["strict", [0, 0], "strict"],
+    ["auto", [0, 0], "strict"],
+    ["loose", [3, 0], "loose"]
+  ] as const)("既定・%s: forw・bakw は %j 個（%s）", (mode, expected, status) => {
+    const tin = buildNobeokaSub(mode);
+    expect(tin.strict_status).toBe(status);
+    expect(sliverCounts(tin)).toEqual(expected);
+    expect(tin.rebuildDiagnostics?.flipSearch !== undefined).toBe(mode !== "loose");
   });
 });
 
