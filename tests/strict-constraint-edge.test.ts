@@ -7,6 +7,7 @@ import type { PropertyTriKey, Tins, Tri } from "@maplat/transform";
 import type { Position } from "geojson";
 import { Options, Tin } from "../src/index.ts";
 import { REAL_DATA_TIMEOUT_MS } from "./timeouts.ts";
+import { intrusionFraction } from "./hull-intrusion.ts";
 import { resolveOverlaps } from "../src/strict-overlap.ts";
 import type { SearchIndex } from "../src/searchutils.ts";
 import { insertSearchIndex } from "../src/searchutils.ts";
@@ -251,6 +252,11 @@ describe("延岡の副層の面積がほぼ 0 の三角形", { timeout: REAL_DAT
     expect(tin.strict_status).toBe(status);
     expect(sliverCounts(tin)).toEqual(expected);
     expect(tin.rebuildDiagnostics?.flipSearch !== undefined).toBe(mode !== "loose");
+    // 探索が届いた網は、補助頂点を含む三角形が凸包の内側へ少し食い込む（loose は 0）。実測は紙の面 0.11%・地理面 0.29%
+    if (mode !== "loose") {
+      expect(intrusionFraction(tin, 0)).toBeLessThan(0.002);
+      expect(intrusionFraction(tin, 1)).toBeLessThan(0.005);
+    }
   });
 });
 

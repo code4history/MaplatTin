@@ -295,7 +295,7 @@ flips too, and avoids going back and forth by not re-creating an edge it has jus
 - The same input always gives the same result. Decisions use only triangle orientation signs and the
   collapsed-triangle test; no random numbers and no clock. The effort is bounded by the number of flips
   (1,000 per run, at most 3 runs) and the number of flip candidates examined (150,000 in total). On inputs
-  the search cannot fix, it added about 0.2 s (median) and up to about 0.5 s to `updateTin()` in our measurements.
+  the search cannot fix, it added about 0.15 s (median) and up to about 0.7 s to `updateTin()` in our measurements.
 - It does not run for inputs with no intersections but a remaining collapsed triangle (see the section above).
 - Pass `strictFlipSearch: false` to skip it (same output as before). It never runs with
   `incrementalRebuild: false`, `loose`, V2 or a requested world-file outer.
