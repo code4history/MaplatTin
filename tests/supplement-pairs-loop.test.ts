@@ -6,11 +6,13 @@ import {
   SUPPLEMENT_BUDGET_FACTOR,
   SUPPLEMENT_MEASURE_COST,
   fitToKernel,
+  MAX_EXTRA_BUILDS,
   MAX_SUPPLEMENT_PAIR_ROUNDS,
   MAX_SUPPLEMENT_PAIRS,
   proposeSupplementCandidate,
   supplementsTakeEffect,
   type MeshAnalysis,
+  type SupplementFailure,
   type SupplementHost
 } from "../src/supplement-pairs.ts";
 
@@ -38,7 +40,7 @@ interface Trace {
 
 /** 呼ばれた引数を記録する host。`next` が採否と、採用後の三角網（外れた辺）を決める。 */
 function fakeHost(
-  next: (pairs: Position[][], builds: number) => MeshAnalysis | undefined,
+  next: (pairs: Position[][], builds: number) => MeshAnalysis | SupplementFailure | undefined,
   trace: Trace,
   { baseCost = 1000, attemptsPerBuild = 1 } = {}
 ) {
@@ -60,7 +62,7 @@ function fakeHost(
       trace.builds.push(pairs);
       trace.limits.push(maxAttempts);
       const analysis = next(pairs, trace.builds.length);
-      if (!analysis) return undefined;
+      if (!analysis || "culprits" in analysis) return analysis;
       state.pairs = pairs;
       return { result: pairs.length, analysis };
     }
@@ -161,6 +163,79 @@ describe("addSupplementPairs: 試行の繰り返し", () => {
     expect(outcome.pairs).toHaveLength(3);
     expect(outcome.records.map(({ node, edge }) => [node, edge])).toEqual([[100, [0, 1]], [101, [2, 3]], [102, [3, 0]]]);
     expect(outcome.diagnostics).toMatchObject({ batches: 1, perEdge: 0 });
+  });
+
+  it("まとめて組んで strict にならず、壊した点が分かるときは、その点だけを外してもう一度まとめて組む（MaplatTin#97）", () => {
+    const trace = newTrace();
+    // 1 回目: 2 番目の点（e101）が strict を壊す。2 回目: 残りの 3 点で strict
+    const outcome = addSupplementPairs(
+      fakeHost((_, builds) => (builds === 1 ? { culprits: [101] } : resolved()), trace),
+      { result: 0, analysis: polygonAnalysis(4) }
+    );
+    expect(trace.builds.map((pairs) => pairs.length)).toEqual([4, 3]);
+    expect(trace.measures).toHaveLength(1);
+    expect(outcome.pairs).toHaveLength(3);
+    expect(outcome.records.map(({ node, edge }) => [node, edge])).toEqual([[100, [0, 1]], [101, [2, 3]], [102, [3, 0]]]);
+    expect(outcome.diagnostics).toMatchObject({ batches: 1, perEdge: 0, culpritRetries: 1 });
+  });
+
+  it("壊した点が分からない・足した点の全部が壊したときは、外さずに、測り直して高さを決め直す手順へ進む", () => {
+    for (const culprits of [[], [100, 101, 102, 103], [7, 250]]) {
+      const trace = newTrace();
+      const outcome = addSupplementPairs(fakeHost(() => ({ culprits }), trace), {
+        result: 7,
+        analysis: polygonAnalysis(4)
+      });
+      expect(outcome.diagnostics.culpritRetries).toBe(0);
+      expect(trace.builds[0]).toHaveLength(4);
+      expect(trace.builds.slice(1).every((pairs) => pairs.length === 1)).toBe(true); // 2 回目からは辺ごと
+      expect(outcome.pairs).toHaveLength(0);
+      expect(outcome.result).toBe(7);
+    }
+  });
+
+  it(`手間の上限に達していても、壊した点・効かない点を外した組み直しは、最初の組み立て 1 回分の手間で ${MAX_EXTRA_BUILDS} 回まで組む`, () => {
+    // 最初の組み立ての手間 2: 測る 0.4 ＋ 組む 2 で上限に達する
+    const run = (next: Parameters<typeof fakeHost>[0]) => {
+      const trace = newTrace();
+      const outcome = addSupplementPairs(fakeHost(next, trace, { baseCost: 2, attemptsPerBuild: 2 }), {
+        result: 7,
+        analysis: polygonAnalysis(8)
+      });
+      return { trace, outcome };
+    };
+    // strict にならず、壊した点が分かる → 外して組み直し、採用
+    const culprit = run((_, builds) => (builds === 1 ? { culprits: [103] } : resolved()));
+    expect(culprit.trace.builds.map((pairs) => pairs.length)).toEqual([8, 7]);
+    expect(culprit.trace.limits).toEqual([2, 2 * SUPPLEMENT_BUDGET_FACTOR]);
+    expect(culprit.outcome.pairs).toHaveLength(7);
+    expect(culprit.outcome.diagnostics).toMatchObject({ batches: 1, culpritRetries: 1, extraBuilds: 1 });
+    // strict で、一部の点が効かない → 同じ
+    const ineffective: MeshAnalysis = { ...resolved(), points: [{ id: "e103", paper: [0, 0], geo: [0, 0] }] };
+    const partial = run((_, builds) => (builds === 1 ? ineffective : resolved()));
+    expect(partial.trace.builds.map((pairs) => pairs.length)).toEqual([8, 7]);
+    expect(partial.outcome.pairs).toHaveLength(7);
+    expect(partial.outcome.diagnostics).toMatchObject({ batches: 1, culpritRetries: 0, extraBuilds: 1 });
+    // 組むたびに先頭の点が壊す（終わらない入力）: 上限の後の組み直しは 1 回で止まり、足す前へ戻す
+    const endless = run(() => ({ culprits: [100] }));
+    expect(endless.trace.builds.map((pairs) => pairs.length)).toEqual([8, 7]);
+    expect(endless.outcome.diagnostics).toMatchObject({ batches: 0, culpritRetries: 2, extraBuilds: MAX_EXTRA_BUILDS });
+    expect(endless.outcome.diagnostics.cost).toBeLessThanOrEqual(
+      endless.outcome.diagnostics.budget * (1 + MAX_EXTRA_BUILDS) + 1
+    );
+    expect(endless.outcome.pairs).toHaveLength(0);
+    expect(endless.outcome.result).toBe(7);
+  });
+
+  it("手間が残っている間は、壊した点を外した組み直しを、点が残る限り続ける", () => {
+    const trace = newTrace();
+    const outcome = addSupplementPairs(
+      fakeHost((pairs) => (pairs.length > 5 ? { culprits: [100] } : resolved()), trace),
+      { result: 7, analysis: polygonAnalysis(8) }
+    );
+    expect(trace.builds.map((pairs) => pairs.length)).toEqual([8, 7, 6, 5]);
+    expect(outcome.pairs).toHaveLength(5);
+    expect(outcome.diagnostics).toMatchObject({ batches: 1, culpritRetries: 3, extraBuilds: MAX_EXTRA_BUILDS });
   });
 
   it("1 点の案が不採用で、複数点の案があれば、複数点の案を試して採用する", () => {

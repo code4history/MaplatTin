@@ -10,6 +10,13 @@ export declare const MAX_SUPPLEMENT_PAIRS = 32;
  * 足す前の結果）。普通の入力は、まとめて試す 1 回（測る 2 回＋組む 1 回 = 約 1.8）で終わる。
  */
 export declare const SUPPLEMENT_BUDGET_FACTOR = 1;
+/**
+ * まとめて組んだ結果から、strict を壊した点・効かない点が分かり、その点を外して組み直すとき、残りの手間が
+ * 足りなくても（上限に達していても）、最初の組み立て 1 回分の手間（`SUPPLEMENT_BUDGET_FACTOR` 倍）を渡して
+ * 組む回数の上限（全体で。MaplatTin#97）。外した点の辺が元の凸包の辺に戻り、その辺を制約から外し直すので、
+ * 組み直しには最初の組み立てと同じだけの試行が要る。
+ */
+export declare const MAX_EXTRA_BUILDS = 1;
 /** 置き場所を測る試行 1 回の手間（組み立て 1 回を 1 とする。交差を調べず、探索の入れ物も使い回すので軽い）。 */
 export declare const SUPPLEMENT_MEASURE_COST = 0.4;
 /** 地理の面の高さを核の中に決め直す繰り返しの上限。 */
@@ -58,7 +65,10 @@ export interface SupplementDiagnostics {
     builds: number;
     /** 使った手間（`measure` 1 回 = `SUPPLEMENT_MEASURE_COST`、`build` は組んだ試行の数） */
     cost: number;
-    /** 手間の上限（最初の組み立ての手間 × `SUPPLEMENT_BUDGET_FACTOR`）。使った手間は、これに高々 1 を足した値まで */
+    /**
+     * 手間の上限（最初の組み立ての手間 × `SUPPLEMENT_BUDGET_FACTOR`）。使った手間は、これに高々 1 を足した値まで。
+     * 壊した点・効かない点を外して組み直したとき（`extraBuilds`）は、その 1 回ごとに、もう上限 1 つ分まで
+     */
     budget: number;
     /** 外れた辺をまとめて試して採用した回数 */
     batches: number;
@@ -66,6 +76,13 @@ export interface SupplementDiagnostics {
     perEdge: number;
     /** 複数点の案を採用した回数 */
     multiPoint: number;
+    /** まとめて組んで strict にならず、strict を壊した点だけを外して組み直した回数（MaplatTin#97） */
+    culpritRetries: number;
+    /**
+     * 壊した点・効かない点を外した組み直しに、残りの手間に代えて、最初の組み立て 1 回分の手間を渡した回数
+     * （`MAX_EXTRA_BUILDS` まで。MaplatTin#97）
+     */
+    extraBuilds: number;
 }
 interface MeshPoint {
     id: VertexId;
@@ -179,13 +196,22 @@ export interface SupplementHost<T, H> {
     measure(pairs: Position[][]): MeshAnalysis | undefined;
     /**
      * 補完点 `pairs`（採用済みを含む全部）で三角網を組み直し（凸包の辺を外して strict を探す）、strict に
-     * なったときだけ、結果と読んだ三角網を返す。strict にならなければ undefined。
-     * 三角網を組む試行が `maxAttempts` 回を超えたら、そこで諦めて undefined を返す（手間の上限）。
+     * なったときだけ、結果と読んだ三角網を返す。strict にならなければ、strict を壊した補完点（分かるとき）を
+     * 返す。三角網を組む試行が `maxAttempts` 回を超えたら、そこで諦める（手間の上限。strict にならなかった
+     * ときと同じ形で返す）。
      */
     build(pairs: Position[][], maxAttempts: number): {
         result: T;
         analysis: MeshAnalysis;
-    } | undefined;
+    } | SupplementFailure | undefined;
+}
+/** 補完点を足した三角網が strict にならなかったときの、原因の読み取り。 */
+export interface SupplementFailure {
+    /**
+     * strict を壊した補完点の `edgeNodes` の位置。凸包の辺を全部制約にした最初の試行で、向きの食い違い・重なりに
+     * 関わる三角形が接する凸包の辺（`findHullCulprits`）の端点になっている補完点。
+     */
+    culprits: number[];
 }
 export interface SupplementOutcome<T> {
     /** 採用した補完点（`[紙, 地理]`） */
@@ -199,11 +225,12 @@ export interface SupplementOutcome<T> {
  * 外れた凸包の辺に補完点を足して、strict の三角網を組み直す（設計書 §2.4）。
  *
  * 1. 外れた辺ごとの候補（各 1 点）を全部足して試す。strict になり、足した点が全部効いていれば採用。
+ *    strict を壊した点・効かない点が分かるときは、その点だけを外して、残りをもう一度まとめて試す。
  * 2. だめなら辺ごとに、1 点の案・複数点の案の順に試し、条件を満たした案を採る。
  * 3. 採用後も外れた辺が残れば、同じ手順を繰り返す。
  *
  * 終わることの保証: 回は最大 `MAX_SUPPLEMENT_PAIR_ROUNDS`、1 本の辺（両端の紙の座標）は一度しか試さず、
- * 補完点の合計は最大 `MAX_SUPPLEMENT_PAIRS`。採用は strict で足した点が全部効くときだけなので、strict を
+ * 補完点の合計は最大 `MAX_SUPPLEMENT_PAIRS`、手間は上限（`SUPPLEMENT_BUDGET_FACTOR`）＋ 1 ＋ `MAX_EXTRA_BUILDS` × 上限まで。採用は strict で足した点が全部効くときだけなので、strict を
  * 失うことは無い。何も採用しなかったときは、渡された状態へ戻す。
  *
  * @param initial 補完点を足す前の結果（strict）と、その三角網の読み取り（`dropped` が空でないこと）

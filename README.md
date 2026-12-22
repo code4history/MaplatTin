@@ -192,7 +192,9 @@ GCP of A–B. A–Q and Q–B then replace A–B as constrained hull edges and `
 - Cost: about 1.3–3× `updateTin()` for maps that have a dropped hull edge; no change otherwise. The procedure has an
   effort budget (the effort of the first triangulation × 1, counting a placement trial as 0.4): when it is reached, for
   example for dense, jittered grids whose hull edges have many nearby points, it gives up and keeps the result without
-  supplement pairs, so the time stays within about 3× in the worst case.
+  supplement pairs, so the time stays within about 3.5× in the worst case. Only when the batch build tells which
+  points broke `strict` (or are ineffective), those points are dropped and the batch is built once more even if the
+  budget is reached (with up to the effort of one first triangulation).
   **Inputs with many dropped hull edges (a dense jittered grid, for example) may therefore get no supplement pairs
   because of this time limit; in that case the result is exactly the same as without the feature (#91).**
 - `getCompiled()` appends the pairs at the **end of `edgeNodes`** (triangle vertices use `"e{n}"`, so existing
