@@ -179,20 +179,31 @@ describe("Tin#collapsedTriangles: 残ったつぶれた三角形の一覧", () =
       restored.setCompiled(JSON.parse(JSON.stringify(off.getCompiled())));
       expect(restored.collapsedTriangles).toEqual(off.collapsedTriangles);
 
-      // 局所更新を当てた後は、当てた後の網について返す（離れた対応点を 1 つ、少し動かす）
-      const inputs = off.incrementalMesh!.inputs();
-      const [paper] = inputs.points[0];
-      const patch = off.applyEdits(
-        [{ type: "movePoint", id: inputs.pointIds[0], forw: [paper[0] + 0.5, paper[1]] }],
-        off.revision,
-      );
-      expect(patch.mode).toBe("local");
+      // 対応点を 1 つ少し動かしても、つぶれた三角形は残る（つぶれが残る網への局所の編集は、全部組み直しへ
+      // 落ちる。#134）。編集の後の網について返す
+      const move = (tin: Tin) => {
+        const inputs = tin.incrementalMesh!.inputs();
+        const [paper] = inputs.points[0];
+        const forw = [paper[0] + 0.5, paper[1]];
+        return { forw, patch: tin.applyEdits([{ type: "movePoint", id: inputs.pointIds[0], forw }], tin.revision) };
+      };
+      move(off);
+      expect(off.strict_status).toBe(Tin.STATUS_ERROR);
       expect(names(off.collapsedTriangles)).toEqual(["953|e907|e908"]);
       expect(off.collapsedTriangles).toEqual(findCollapsedTriangles(off.tins!.forw!.features as Tri[]));
 
-      const on = buildRevised();
+      // 既定（補完点あり）は strict で、一覧は空
+      const on = buildRevised({ incremental: true });
       expect(on.strict_status).toBe(Tin.STATUS_STRICT);
       expect(on.collapsedTriangles).toEqual([]);
+      // 局所更新を当てた後は、当てた後の網について返す（三角網を、網から作り直してから数える）
+      const { forw, patch } = move(on);
+      expect(patch.mode).toBe("local");
+      expect(on.collapsedTriangles).toEqual([]);
+      const moved = (on.tins!.forw!.features as Tri[]).some((tri) =>
+        tri.geometry!.coordinates[0].some((position) => position[0] === forw[0] && position[1] === forw[1])
+      );
+      expect(moved).toBe(true);
     },
     REAL_DATA_TIMEOUT_MS * 6,
   );
