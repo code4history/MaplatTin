@@ -226,6 +226,30 @@ world file 外周を指定して扇形に切り替わった場合は、作り直
 `getCompiled()` は診断を出力しません。V2 と、compiled を読み込んだ直後のプロパティは
 `undefined` です。
 
+### 残ったつぶれた三角形の一覧（`tin.collapsedTriangles`）
+
+交差が 1 つも無いのに `strict_status` が `strict_error` になるのは、片方の面でだけ 3 点が一直線に並ぶ三角形
+（つぶれた三角形）が、補完点でも消せずに残ったときです。このとき交差の一覧（`kinks`）は空なので、理由と場所は
+`tin.collapsedTriangles` で読みます。
+
+```ts
+for (const { vertices, forw, bakw, planes } of tin.collapsedTriangles) {
+  // vertices: 3 頂点の添字（対応点は数、中継点・補完点は "e{n}"、補助頂点は "b{n}"）
+  // forw / bakw: 紙の面・地理面の 3 頂点の座標（内部の座標。compiled と同じ）
+  // planes: 3 点が一直線に並ぶ面（"forw"・"bakw"）
+}
+```
+
+- 判定は、`strict` の最終判定と同じです（向きは厳密、幅は `64 × ε × 座標の大きさ × 広がり`）。同じ判定を
+  呼び出し側で作り直す必要はありません。
+- `updateTin()` で組んだ網・`setCompiled()` で読み込んだ網・局所更新を当てた後の網の、どれにも使えます。
+  数え方は `updateTin()` の最終判定と同じなので、局所の編集の判定が数えない針の三角形（古い版が保存した
+  compiled の、数 ULP だけ離れた中継点が作るもの）も載ります。そういう compiled を読み込んだ網では、
+  `strict` でも空でないことがあります。
+- つぶれた三角形が無ければ空の配列です。V2 の指定（`useV2Algorithm: true`）・`loose` の網・三角網がまだ無い
+  ときも空です（`loose` の網は面ごとに独立に組むので、片方の面のつぶれは逆変換を妨げません）。
+- `getCompiled()` には書きません（三角網から、いつでも求められます）。
+
 ### 局所更新（`incremental` と `incrementalBand` は既定で切）
 
 対応点を 1 つ編集すると、通常は `updateTin()` が三角網の全部を組み直します。局所更新（MaplatTin #100）は、

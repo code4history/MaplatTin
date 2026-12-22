@@ -8,6 +8,7 @@ export { Tin } from "./tin.js";
 export type { CompiledWithSupplement, IncrementalEvidence, Options, RebuildDiagnostics, RestoreFailure, } from "./tin.js";
 export type { SupplementDiagnostics, SupplementPair, SupplementPairRecord, } from "./supplement-pairs.js";
 export type { BoundaryDiagnostics } from "./boundary-search.js";
+export type { CollapsedTriangle } from "./collapsed-triangles.js";
 export { Tin as default } from "./tin.js";
 export { BOUNDARY_GROUP, EDGE_HULL, EDGE_PROTECT, EDGE_REQUIRED, IncrementalMesh, } from "./incremental/mesh.js";
 export type { EdgeId, MeshAudit, MeshVertex, PointId, ReplaceEdit, ReplaceFailure, ReplaceResult, VertexRef, } from "./incremental/mesh.js";
