@@ -354,17 +354,14 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
   ] as const)(
     "%s（seed %i・%i 点）: 補完点 %i 点を採用し、食い込みが %f 以下（諦めて #91 に戻らない）",
     (name, seed, size, count, intrusionLimit) => {
-      // MaplatTin#131: seed 244 は、足した補完点 e0 の地理面の位置を、輪の辺（b16–b17–b18）がちょうど通る
-      // （輪は、いちばん外の点を通るまで広げる）。補助頂点の帯の三角形 e0|b16|b17・e0|b17|b18 が地理面で
-      // つぶれるので、strict とは報告しない（外周の辺の上なので、補完点では消せない）。補完点の手順の確かめは
-      // strict 指定で行う（auto は loose の三角網へ組み直すので、補完点が残らない）
-      const bandCollapse = seed === 244;
-      const extra = bandCollapse ? { strictMode: Tin.MODE_STRICT } : {};
-      const tin = build(name, seed, size, extra);
-      const without = build(name, seed, size, { ...extra, supplementPairs: false });
-      expect(tin.strict_status).toBe(bandCollapse ? Tin.STATUS_ERROR : Tin.STATUS_STRICT);
+      // MaplatTin#133: seed 244 は、足した補完点 e0 の地理面の位置を、点をちょうど通るまで広げた輪の辺
+      // （b16–b17–b18）が通る。補助頂点の帯の三角形 e0|b16|b17・e0|b17|b18 が地理面でつぶれるので、輪を、点の
+      // 外側へ余裕を取って広げて組み直す（補完点の数・手順・食い込みは、広げる前と同じ）。strict のまま通る
+      const tin = build(name, seed, size);
+      const without = build(name, seed, size, { supplementPairs: false });
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
       expect(tin.kinks).toBeUndefined();
-      if (bandCollapse) expect(build(name, seed, size).strict_status).toBe(Tin.STATUS_LOOSE);
+      expect(tin.boundaryDiagnostics!.ringClearance).toBe(seed === 244 ? true : undefined);
       expect(tin.supplementDiagnostics).toMatchObject({ rounds: 1, batches: 1, perEdge: 0 });
       expect(tin.supplementPairs).toHaveLength(count);
       expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(intrusionLimit + 1e-6);

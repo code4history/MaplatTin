@@ -199,13 +199,16 @@ it("strict でも診断は探索の時点の両面の値を返す（実際の三
   ];
   const tin = new Tin({ wh: [100, 100], strictMode: Tin.MODE_STRICT, points, incrementalRebuild: false });
   tin.updateTin();
-  // MaplatTin#131: 補助頂点の帯に、地理面でつぶれた三角形（対応点 2 と補助頂点 b23・b24 が一直線。外周の辺が
-  // 対応点を通る）が残る。外周の辺の上なので補完点では消せず、strict_error を報告する（診断の値は探索の時点のまま）
-  expect(tin.strict_status).toBe(Tin.STATUS_ERROR);
+  // MaplatTin#133: この入力は、点をちょうど通るまで広げた輪の辺が、地理面で対応点 2 を通る（対応点 2 と補助頂点
+  // b23・b24 が一直線。三角形 2|b23|b24 が地理面でつぶれる）。輪を、点の外側へ余裕を取って広げて組み直すので、
+  // strict のまま通る（診断に ringClearance が付く。余裕を取った輪では、余白 10% が採られる。診断の値は探索の
+  // 時点のまま）
+  expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
   expect(tin.boundaryDiagnostics).toEqual({
-    margin: 0.15,
+    margin: 0.1,
     boundaryTriangleFlips: 1,
-    remainingForbiddenTriangles: 0
+    remainingForbiddenTriangles: 0,
+    ringClearance: true
   });
   // strict では地理面の三角網を地図面から写すので、実際の三角網には反転が無い
   expect(countBoundaryFlips(tin.tins!.forw!)).toBe(0);
@@ -214,12 +217,13 @@ it("strict でも診断は探索の時点の両面の値を返す（実際の三
   // 既定（組み直しの局所化が入っている）で局所の試行を採ったときは、採用した三角網で数えた値を返す
   const local = new Tin({ wh: [100, 100], strictMode: Tin.MODE_STRICT, points });
   local.updateTin();
-  expect(local.strict_status).toBe(Tin.STATUS_ERROR);
+  expect(local.strict_status).toBe(Tin.STATUS_STRICT);
   expect(local.rebuildDiagnostics).toMatchObject({ adoptedLocal: true, fellBack: false });
   expect(local.boundaryDiagnostics).toEqual({
-    margin: 0.15,
+    margin: 0.1,
     boundaryTriangleFlips: 0,
-    remainingForbiddenTriangles: 0
+    remainingForbiddenTriangles: 0,
+    ringClearance: true
   });
   expect(countBoundaryFlips(local.tins!.forw!)).toBe(0);
   expect(countBoundaryFlips(local.tins!.bakw!)).toBe(0);

@@ -170,6 +170,8 @@ export declare class Tin extends Transform {
     /** 局所の試行の結果が、今の交差の数え上げと食い違ったので、今の手順だけで組み直している。 */
     private localRebuildDisabled;
     private lastRebuildDiagnostics?;
+    /** 輪を広げるときに、いちばん外の点の外側へ余裕を取って組んでいる（MaplatTin#133。`updateTin()` の中だけ）。 */
+    private ringClearance;
     /** 直近の `updateTin()` の、試行の内訳（`incrementalRebuild` を入れたときだけ）。 */
     get rebuildDiagnostics(): RebuildDiagnostics | undefined;
     private mesh?;
@@ -235,8 +237,10 @@ export declare class Tin extends Transform {
      *
      * 交差が無いのに `strict_status` が `strict_error` になるのは、つぶれた三角形が消せずに残ったとき
      * （`updateTin()` の strict の最終判定）。そのときの理由と場所を、ここで読める（交差の一覧 `kinks` は空）。
-     * 判定は最終判定と同じ（{@link isCollapsedTriangle}）。`setCompiled()` で読み込んだ三角網・局所更新を
-     * 当てた後の網にも使える。
+     * 判定は `updateTin()` の最終判定と同じ（{@link findCollapsedTriangles}。同じ関数で数える）。`setCompiled()` で
+     * 読み込んだ三角網・局所更新を当てた後の網にも使える。局所の編集の判定が数えない針の三角形（古い版が
+     * 保存した compiled の、数 ULP だけ離れた中継点が作るもの）も、最終判定と同じく数えるので、そういう
+     * compiled を読み込んだ網では、`strict` でも載ることがある。
      *
      * V2 の網（strict の報告につぶれを含めない）・loose の網（面ごとに独立に組むので、片方の面のつぶれは
      * 逆変換を妨げない）・三角網がまだ無いときは、空を返す。
@@ -380,7 +384,11 @@ export declare class Tin extends Transform {
      * @returns strict の指定が auto で、loose の三角網へ組み直す必要があるとき true
      */
     private finalizeStrictStatus;
-    /** 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。 */
+    /**
+     * 地理面・紙面のどちらかでつぶれた三角形（3 点が一直線。丸めの幅の内側を含む）が残るか。
+     *
+     * @param withBoundaryVertex true なら、補助頂点を含む三角形だけを見る
+     */
     private hasCollapsedTriangles;
     /**
      * つぶれた三角形の手当て（MaplatTin#131）: strict の網に、片方の面だけでつぶれた三角形が残るとき、
@@ -422,6 +430,24 @@ export declare class Tin extends Transform {
      * {@link updateTinAsync} を利用してください。
      */
     updateTin(): void;
+    /**
+     * 輪の手当て（MaplatTin#133）: 補助頂点を含むつぶれた三角形が残るとき、輪を、いちばん外の点の外側へ余裕を
+     * 取って広げて、全部を組み直す。
+     *
+     * 輪は、地理面でいちばん外の点をちょうど通るまで広げる（boundary-vertices.ts の `checkAndAdjustVerticesN`）。
+     * 辺の上の補助頂点は、広げた四隅の多角形の辺の上に置くので、その点と、同じ辺の上の補助頂点は一直線に並び、
+     * それらを頂点にする三角形は地理面でつぶれる。外周の辺の上なので、補完点では消せない。余裕を取れば、点は
+     * 輪の内側に入り、三角形は面積を持つ。
+     *
+     * 余裕を取るのは、つぶれた三角形が残る入力だけ（残らない入力の出力は変えない）。組み直した網が strict で、
+     * つぶれた三角形が無いときだけ採る。そうでなければ、余裕を取らない網へ戻す（今までと同じ報告になる）。
+     *
+     * @returns 最終判定まで済んだら true（余裕を取った網を採った。または、採れずに auto で loose へ組み直した）。
+     *   false なら、呼び出し側が最終判定をする（手当てが要らない・strict 指定で余裕を取らない網へ戻した）
+     */
+    private retryWithRingClearance;
+    /** `updateTin()` の最後: 局所更新のスイッチが入っていれば、採用した三角網を取り込む。 */
+    private finishUpdate;
     /** 三角網を最初から全部組む（`updateTin()` の本体）。 */
     private rebuildAll;
     /**

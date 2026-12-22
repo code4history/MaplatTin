@@ -632,6 +632,20 @@ export function removeSupplementsOf(model: MeshModel, id: PointId): EditResult[]
   const vertex = model.pointVertex.get(id);
   const results: EditResult[] = [];
   if (vertex === undefined) return results;
+  // 消す補完点を、別の補完点（消さないもの）が理由（分けた辺の端・載っていた点）として指しているときは、
+  // 局所では消さない（消すと、残る補完点の記録が、指す先の無い頂点を指したままになる。MaplatTin#134）。
+  // 全部組み直しへ落とす
+  const doomed = new Set(
+    model.supplements
+      .filter((supplement) => supplement.edge.includes(vertex) || supplement.anchor === vertex)
+      .map((supplement) => supplement.vertex)
+  );
+  const pointsAtDoomed = (supplement: MeshModel["supplements"][number]) =>
+    supplement.edge.some((end) => doomed.has(end)) ||
+    (supplement.anchor !== undefined && doomed.has(supplement.anchor));
+  if (model.supplements.some((supplement) => !doomed.has(supplement.vertex) && pointsAtDoomed(supplement))) {
+    return [fail("unsupported")];
+  }
   for (const supplement of [...model.supplements]) {
     if (!supplement.edge.includes(vertex) && supplement.anchor !== vertex) continue;
     const star = mesh.star(supplement.vertex);

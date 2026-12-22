@@ -31,6 +31,12 @@ export interface BoundaryVerticesParams {
    * `cornersOnly` は四隅だけにする（縮尺と回転の推定は変えない）。
    */
   ring?: RingOptions;
+  /**
+   * 輪を広げるときに、いちばん外の点の外側へ余裕を取る（MaplatTin#133）。省略すると、点をちょうど通るまで
+   * （従来どおり）。地理面で輪の辺が点をちょうど通り、つぶれた三角形が残るときだけ、呼び出し側が指定する。
+   * world file 外周（輪を広げない）には効かない。
+   */
+  clearance?: boolean;
 }
 
 /** 補助頂点の輪の手当て。 */
@@ -38,6 +44,21 @@ export interface RingOptions {
   skipBins?: ReadonlySet<number>;
   cornersOnly?: boolean;
 }
+
+/**
+ * 輪を広げるときの余裕（{@link BoundaryVerticesParams.clearance}）: 点を通る比に、この割合を足す。
+ *
+ * 点は、重心からの距離のこの割合だけ、輪の内側に入る（重心から 5 km の点なら約 20 m）。つぶれの判定の幅
+ * （座標の丸めの 64 倍）より 10 桁以上大きく、三角形ははっきり面積を持つ。
+ *
+ * 大きくしすぎない: 輪が大きく変わると、補完点・余白・輪の手当ての選び方が変わり、紙面の食い込みが増える
+ * 入力がある。無作為に置いた対応点 6〜35 点の入力 600 件のうち、輪の辺が点を通る 21 件（組み直しの局所化を
+ * 切ると 9 件）で測ると、0.1%〜20% のどれでも全部が strict になり、0.5% 以下では、補完点の数・輪の手当て・
+ * 両面の食い込みが、余裕を取る前の網と同じ（余白だけが 22.5% → 10% に変わる入力が 1 件）。1% 以上では、
+ * 食い込みが増える入力が出る（1% で 1 件: 紙面 1.7% → 3.6%。3% で 1 件: 紙面 3.6% → 18.5%）。
+ * 2 進で切りのよい 1/256（約 0.39%）にする。
+ */
+export const RING_CLEARANCE = 1 / 256;
 
 /** 10° の区分の境界の方向にある点とみなす角度の許容（度）。 */
 const BIN_EDGE_TOLERANCE_DEG = 1e-9;
@@ -439,9 +460,13 @@ function checkAndAdjustVerticesN(
   vertices: VertexPosition[],
   allPoints: Array<{ forw: Position; bakw: Position }>,
   centroid: { forw: Position; bakw: Position },
+  /** 広げる頂点を、点を通る比からさらにこの割合だけ外へ出す（0 は、点をちょうど通るまで）。 */
+  clearance = 0,
 ): void {
   const N = vertices.length;
   const expandRatio = new Array<number>(N).fill(1);
+  // 点が辺の上か外にあった辺の両端（余裕を取るときに、外へ出す頂点）
+  const touched = new Array<boolean>(N).fill(false);
 
   for (const node of allPoints) {
     for (let i = 0; i < N; i++) {
@@ -465,12 +490,16 @@ function checkAndAdjustVerticesN(
         const ratio = distance / intDistance;
         if (ratio > expandRatio[i]) expandRatio[i] = ratio;
         if (ratio > expandRatio[j]) expandRatio[j] = ratio;
+        touched[i] = true;
+        touched[j] = true;
       }
     }
   }
 
   vertices.forEach((vertex, i) => {
-    const ratio = expandRatio[i];
+    // 余裕を取るのは、点が辺の上か外にあった辺の両端だけ（丸めで比がちょうど 1 になった頂点を含む）。
+    // どの点も内側にある辺の両端は動かさない
+    const ratio = clearance > 0 && touched[i] ? expandRatio[i] * (1 + clearance) : expandRatio[i];
     vertex.bakw = [
       (vertex.bakw[0] - centroid.bakw[0]) * ratio + centroid.bakw[0],
       (vertex.bakw[1] - centroid.bakw[1]) * ratio + centroid.bakw[1],
@@ -554,7 +583,11 @@ function calculateVerticesCore(
   );
 
   // Expand corners to enclose all GCPs + edge nodes in bakw space
-  if (!project) checkAndAdjustVerticesN(cornerVertices, allGcps, centroid);
+  // 余裕は、四隅を広げるここでだけ取る。辺の上の補助頂点は、広げた四隅の多角形の辺の上に置くので、
+  // 四隅が点の外側へ出ていれば、輪の全体が点の外側へ出る
+  if (!project) {
+    checkAndAdjustVerticesN(cornerVertices, allGcps, centroid, params.clearance ? RING_CLEARANCE : 0);
+  }
 
   if (!withEdgeVertices || params.ring?.cornersOnly) return cornerVertices;
 

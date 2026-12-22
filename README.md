@@ -153,6 +153,7 @@ independently in the map and geographic planes. Its type is `BoundaryDiagnostics
 | `outerTransform` | The method selected for a world file request, `"worldFile"` or `"extrapolate"`. |
 | `fallbackReason` | `"boundaryFlips"` when no world file candidate passed and Tin rebuilt with extrapolation. |
 | `ringRescue` | Present only when the 36-bin auxiliary vertices did not give `strict` (nor `auto`'s strict attempt) and Tin repaired the ring: `"thinned"` drops only the auxiliary vertices (and their neighbouring bins) that break `strict`; `"corners"` keeps only the four corner vertices, with V3's scale/rotation estimate. Absent otherwise. |
+| `ringClearance` | `true` only when a side of the ring passed exactly through the outermost point on the geographic plane, leaving a collapsed triangle with an auxiliary vertex, and Tin expanded the ring with a clearance beyond that point (1/256 of the ratio at which the ring passes through it). Absent otherwise. |
 
 V3 first constrains every edge of the convex hull of the GCPs and the points on constrained edges (between
 neighbouring points, including GCPs lying on a hull side) in both planes, so triangles containing an
@@ -217,11 +218,25 @@ the centroid changes. `tin.supplementPairs` lists it with `kind: "collapsedTrian
 
 - Like hull-edge supplement pairs it is not input and is recomputed on every `updateTin()`. It is not added with
   `supplementPairs: false` or for V2.
-- Where it cannot be added (A–C is a constrained edge, there is no triangle across A–C, an auxiliary vertex is
-  involved, and so on) the collapsed triangle stays. **A triangulation that keeps a collapsed triangle is not
-  reported as `strict`**: `strictMode: "strict"` gives `strict_error` (the inverse transform is refused) and
-  `"auto"` gives the `loose` triangulation. The typical case is a side of the auxiliary-vertex ring that passes
-  exactly through the outermost GCP (or a hull-edge supplement pair) on the geographic plane.
+- The remaining vertex D of the neighbour may be an auxiliary vertex (a bend of a constrained edge collapsing
+  next to the convex hull). Neither end of the split edge A–C is an auxiliary vertex, so the auxiliary ring is
+  unchanged.
+- When the collapsed triangle itself contains an auxiliary vertex (a side of the auxiliary-vertex ring passes
+  exactly through the outermost GCP, or a hull-edge supplement pair, on the geographic plane), a supplement pair
+  cannot remove it (it lies on the outer boundary). Tin then expands the ring with a clearance beyond that point
+  (1/256 of the ratio at which the ring passes through it) and rebuilds everything
+  (`boundaryDiagnostics.ringClearance` is `true`). The rebuilt triangulation is adopted only if it is `strict` and
+  has no collapsed triangle. Inputs without such a triangle keep the ring expanded exactly up to the point, as
+  before (their output is unchanged). A world-file outer ring is never expanded.
+- Where it still cannot be added (A–C is a constrained edge, there is no triangle across A–C, and so on) the
+  collapsed triangle stays. **A triangulation that keeps a collapsed triangle is not reported as `strict`**:
+  `strictMode: "strict"` gives `strict_error` (the inverse transform is refused) and `"auto"` gives the `loose`
+  triangulation.
+- The same verdict applies to the result of local edits (`applyEdits`): if a collapsed triangle remains, the edit
+  falls back to a full rebuild (`mode: "full"`, `fallbackReason: "notStrict"`). Needle triangles with two vertices
+  at almost the same position on both planes that were already there when saved data was restored (made by
+  intermediate nodes a few ULPs apart in compiled data saved by older releases) are not counted by the local
+  verdict; needles made by an edit are.
 
 For extrapolation, V3 tries margins of 10%, 15%, 22.5%, 34%, and 50% in order. It takes the first
 margin with zero boundary triangle flips and a star-shaped fan around the
@@ -250,6 +265,9 @@ for (const { vertices, forw, bakw, planes } of tin.collapsedTriangles) {
 - The test is the one the final `strict` verdict uses (exact orientation, width
   `64 × ε × coordinate magnitude × spread`). Callers do not need to re-implement it.
 - It works on a mesh built by `updateTin()`, a mesh loaded with `setCompiled()`, and a mesh after local edits.
+  It counts the way the final verdict of `updateTin()` does, so it also lists the needle triangles that the
+  verdict on local edits skips (two intermediate nodes a few ULPs apart in compiled data saved by older
+  versions). On a mesh loaded from such compiled data it can be non-empty even when the mesh is `strict`.
 - It is an empty array when no collapsed triangle remains. It is also empty for V2 (`useV2Algorithm: true`), for a
   `loose` mesh, and before any mesh exists (a `loose` mesh is triangulated independently on each plane, so a collapse
   on one plane does not break the inverse transform).
