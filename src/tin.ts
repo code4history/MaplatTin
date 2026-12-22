@@ -922,6 +922,9 @@ export class Tin extends Transform {
     if (model.verticesParamsMismatch(savedParams) > 0) return fail("verticesParams");
     // world file 外周の補助頂点の地理面の位置は、world file の値そのもの
     if (model.worldFileMismatches() > 0) return fail("inconsistent");
+    // 戻した時点にある針（古い保存物の、数 ULP だけ離れた中継点の組。MaplatTin#134）を控える。局所の判定は、
+    // この組だけを数えない
+    model.markLegacyNeedles();
     this.mesh = model;
     this.meshFailure = undefined;
     // 旧方式でしか一致しなかった網は、同じ方式でしか再現できないので覚えておく

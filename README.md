@@ -234,8 +234,9 @@ the centroid changes. `tin.supplementPairs` lists it with `kind: "collapsedTrian
   triangulation.
 - The same verdict applies to the result of local edits (`applyEdits`): if a collapsed triangle remains, the edit
   falls back to a full rebuild (`mode: "full"`, `fallbackReason: "notStrict"`). Needle triangles with two vertices
-  at almost the same position on both planes (made by intermediate nodes a few ULPs apart in compiled data saved
-  by older releases) are not counted by the local verdict.
+  at almost the same position on both planes that were already there when saved data was restored (made by
+  intermediate nodes a few ULPs apart in compiled data saved by older releases) are not counted by the local
+  verdict; needles made by an edit are.
 
 For extrapolation, V3 tries margins of 10%, 15%, 22.5%, 34%, and 50% in order. It takes the first
 margin with zero boundary triangle flips and a star-shaped fan around the

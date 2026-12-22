@@ -120,7 +120,14 @@ describe("MaplatTin#134: 局所の編集の結果にも、つぶれの最終判�
   });
 });
 
-describe("MaplatTin#134: 両面でほぼ同じ位置の 2 頂点を持つ針は、局所の判定では数えない", () => {
+/** 局所更新の網の、対応点 id の外の座標（紙の面）を、少しだけずらした位置。 */
+function nudge(tin: Tin, id: number | string): Position {
+  const { points, pointIds } = tin.incrementalMesh!.inputs();
+  const [forw] = points[(pointIds as (number | string)[]).indexOf(id)];
+  return [forw[0] + 0.25, forw[1] + 0.25];
+}
+
+describe("MaplatTin#134: 保存物を戻したときからある、両面でほぼ同じ位置の 2 頂点を持つ針は、局所の判定では数えない", () => {
   // 古い版が保存した compiled（tests/fixtures/edge-nodes-legacy-5ulp.json）: 必須エッジの同じ折れ点から、中継点が
   // 5 ULP だけ離れて 2 つできている（紙面 2048 と 2048.0000000186・地理面 16779264 と 16779264.00000002）。
   // その 2 点を持つ三角形は両面で同じように細いが、座標の大きい地理面では、つぶれの幅の内側に入る
@@ -138,6 +145,46 @@ describe("MaplatTin#134: 両面でほぼ同じ位置の 2 頂点を持つ針は�
     expect(meshCollapsed(tin)).toBe(true);
     expect(tin.incrementalMesh!.hasCollapsedTriangles()).toBe(false);
     expect(tin.collectIncrementalEvidence()).toMatchObject({ badTriangles: 0 });
+  });
+
+  it("戻したときからある針の組は、局所の編集の後も数えない（その組の頂点を動かさない編集は、局所で済む）", () => {
+    const tin = restore();
+    const model = tin.incrementalMesh!;
+    const { mesh } = model;
+    // 保存物の中の針（数えない三角形）と、その 2 頂点
+    const needle = [...mesh.triangles.values()].find((ids) => {
+      const [p, q, r] = ids.map((vertex) => mesh.vertices.get(vertex)!);
+      const side = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      return Math.min(side(p.bakw, q.bakw), side(q.bakw, r.bakw), side(r.bakw, p.bakw)) < 1e-6;
+    });
+    expect(needle).toBeDefined();
+    // 帯に触れない内側の対応点を少し動かす。針は、そのまま数えない
+    const ids = [...model.pointVertex.keys()];
+    expect(ids.length).toBeGreaterThan(0);
+    const probe = ids.find((id) => {
+      const trial = restore();
+      return trial.applyEdits([{ type: "movePoint", id, forw: nudge(trial, id) }]).mode === "local";
+    });
+    expect(probe).toBeDefined();
+    const patch = tin.applyEdits([{ type: "movePoint", id: probe!, forw: nudge(tin, probe!) }]);
+    expect(patch).toMatchObject({ mode: "local" });
+    expect(tin.incrementalMesh!.hasCollapsedTriangles()).toBe(false);
+  });
+
+  it("編集で新しくできた針（対応点を、既にある点のごく近くへ足す）は数える: 局所では当てず、全部組み直しへ落ちる", () => {
+    const points = gridPoints();
+    const [forw, bakw] = points[MID];
+    // 両面で、既にある点から 1e-7（辺の長さの 1e-9 倍）だけ離れた所へ足す。針（両面でほぼ同じ位置の 2 頂点）の
+    // 三角形ができ、座標の大きい地理面では、つぶれの幅の内側に入る
+    const added: PointSet = [[forw[0] + 1e-7, forw[1] + 1e-7], [bakw[0] + 1e-7, bakw[1] - 1e-7]];
+    const tin = new Tin({ ...baseOptions(points), incremental: true });
+    tin.updateTin();
+    const patch = tin.applyEdits([{ type: "addPoint", id: 100, forw: added[0], bakw: added[1] }]);
+    // 全部組み直しは、同じ入力を最初から組んだ結果（strict_error）になる。局所で strict とは報告しない
+    const fresh = new Tin(baseOptions([...points, added]));
+    fresh.updateTin();
+    expect(patch).toMatchObject({ mode: "full", fallbackReason: "notStrict", strict_status: fresh.strict_status });
+    expect(digest(tin.getCompiled())).toBe(digest(fresh.getCompiled()));
   });
 
   it("同じ網でも、片方の面だけでつぶれた三角形ができれば数える", () => {
