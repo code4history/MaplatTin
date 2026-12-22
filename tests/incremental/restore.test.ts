@@ -198,8 +198,10 @@ describe("restoreMesh: 保存した compiled から、局所更新の網を戻�
 
 describe("特例の保存: 清書が strict にならず、局所更新の網が strict のとき", () => {
   it("帯を最新にして証拠を集め、保存し、読み直して strict のまま編集を続けられる。清書が strict になれば印が外れる", () => {
-    // 館林城下町で、対応点の紙の面を少しずつ動かす（対角線の 0.04〜0.24%）。40 回で、清書だけが strict でなくなる
-    const options = mapOptions("tatebayashi_kaei_jokamachi", "strict");
+    // 館林城下町で、対応点の紙の面を少しずつ動かす（対角線の 0.04〜0.24%）。40 回で、清書だけが strict でなくなる。
+    // 特例の保存は、清書が strict に届かないときの道。辺の反転の探索（MaplatTin#101。既定で入っている）は、この
+    // 入力の清書を strict にするので、ここでは切って、探索が届かないときと同じ状況を作る（末尾で、既定も確かめる）
+    const options = { ...mapOptions("tatebayashi_kaei_jokamachi", "strict"), strictFlipSearch: false };
     const tin = build(options);
     const rnd = random(1);
     const xs = options.points!.map(([forw]) => forw[0]);
@@ -287,6 +289,14 @@ describe("特例の保存: 清書が strict にならず、局所更新の網が
     expect(naive.strict_status).not.toBe("strict");
     expect(naive.meshOrigin).toBeUndefined();
     expect(naive.getCompiled().meshOrigin).toBeUndefined();
+    // MaplatTin#101: 既定（辺の反転の探索が入っている）では、同じ地図を全体から組んでも strict に届く
+    const reached = new Tin({ ...options, strictFlipSearch: undefined, points: undefined, edges: undefined, incremental: true });
+    reached.setCompiled(clone(saved));
+    reached.updateTin();
+    expect(reached.strict_status).toBe("strict");
+    expect(reached.rebuildDiagnostics!.flipSearch).toBeDefined();
+    expect(reached.meshOrigin).toBeUndefined();
+    expect(reached.collectIncrementalEvidence()).toMatchObject({ eligible: true, badTriangles: 0, sweepKinks: 0 });
   }, TIMEOUT * 2);
 
   it("strict でない網・網を持たない Tin は、条件を満たさない", () => {

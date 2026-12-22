@@ -275,6 +275,33 @@ for (const { vertices, forw, bakw, planes } of tin.collapsedTriangles) {
   on one plane does not break the inverse transform).
 - `getCompiled()` does not write it (it can always be derived from the mesh).
 
+### Edge-flip search for inputs that did not reach `strict` (`strictFlipSearch`)
+
+When V3 `updateTin()` has built everything and intersections still remain (`strict_error` under
+`strictMode: "strict"`, `loose` under `"auto"`), it finally tries an edge-flip search (MaplatTin #101).
+
+The procedure so far (overlap resolution, dropping hull edges, supplement pairs, thinning the ring) only
+accepts a flip when both resulting triangles pass (same orientation on both planes). It therefore cannot
+reach a `strict` triangulation that needs a flip which does not reduce the number of failing triangles.
+An example is an input that stays `strict` while GCPs are nudged one by one in an editor (incremental
+updates) but becomes `strict_error` when the same GCPs are built from scratch. The search accepts such
+flips too, and avoids going back and forth by not re-creating an edge it has just removed for a while.
+
+- **Output of inputs that are already `strict` is unchanged.** The search only runs when the procedure so
+  far ended in `strict_error` or `loose`. If it does not succeed, the result stays as before (bit-identical).
+- When it succeeds, GCPs, auxiliary vertices and the centroid stay as before; only the triangles change.
+  Before adopting, the result is checked with the intersection sweep and the final `strict` verdict (no
+  collapsed triangles).
+- The same input always gives the same result. Decisions use only triangle orientation signs and the
+  collapsed-triangle test; no random numbers and no clock. The effort is bounded by the number of flips
+  (1,000 per run, at most 3 runs) and the number of flip candidates examined (150,000 in total). On inputs
+  the search cannot fix, it added about 0.15 s (median) and up to about 0.7 s to `updateTin()` in our measurements.
+- It does not run for inputs with no intersections but a remaining collapsed triangle (see the section above).
+- Pass `strictFlipSearch: false` to skip it (same output as before). It never runs with
+  `incrementalRebuild: false`, `loose`, V2 or a requested world-file outer.
+- When the search made the result `strict`, `tin.rebuildDiagnostics.flipSearch` holds `{ flips, round }`
+  (number of flips, and which restart succeeded).
+
 ### Incremental updates (`incremental` and `incrementalBand` off by default)
 
 Editing one GCP normally rebuilds the whole triangulation in `updateTin()`. The incremental

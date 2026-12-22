@@ -35,6 +35,19 @@ The same verdict applies to the result of local edits (`applyEdits`; #134). Loca
 
 Guards for the supplement-pair list: an edit that would re-lay an intermediate node that a supplement pair refers to as `edge` or `anchor`, and an edit that removes a supplement pair which a remaining supplement pair refers to as `edge` or `anchor` (`removeSupplementsOf`; #134), fall back to a full rebuild (`fallbackReason: "unsupported"`). If a record pointing at a missing vertex is still found after an edit (`MeshModel#hasDanglingSupplements`), the edit falls back to a full rebuild as well.
 
+## Edge-flip search (V3, #101)
+
+When the steps above and the final verdict are done and intersections still remain (`strict_error` under `strict`, `loose` under `auto`), `updateTin()` finally tries an edge-flip search (`reachStrictByFlipSearch`, `adoptFlipSearch`; the search itself is `searchStrictFlips` in `src/incremental/flip-search.ts`). It does not run when the reason is a remaining collapsed triangle.
+
+1. **Starting mesh.** The paper-plane triangulation (mapped to the geographic plane, with overlaps that could not be resolved) is imported into the incremental-mesh form (`buildMeshFromTins`). A mesh that `auto` switched to `loose` has the same paper-plane triangulation (only the geographic plane is triangulated separately), so the search starts from it without rebuilding.
+2. **Passing.** A triangle passes when its paper-plane orientation is the mesh orientation, the product of its orientations on both planes is the mesh sign σ, it is not collapsed on either plane (`isCollapsedTriangle`, the same function as the final verdict) and it does not consist of auxiliary vertices only. Meshes with more than 32 failing triangles are not searched.
+3. **Flip.** Candidates are the edges of the failing triangles and of the triangles sharing a vertex with them, except mesh boundary edges, constrained edges, edges whose flipped diagonal already exists, and flips that would add a triangle made only of points of one constrained edge. The flip that reduces the number of failing triangles most (or increases it least) is taken. Ties are broken by a number mixed with `Math.imul` from the two vertex ids of the edge and the flip and restart counters (a fixed order such as ascending vertex ids makes the search oscillate around the same edges; it halved the number of inputs reached).
+4. **No immediate undo.** An edge removed by a flip is not re-created for a set number of flips (unless that gives fewer failing triangles than ever before). The search restarts from the original mesh with that number set to 5, 5 and 12.
+5. **Limits.** At most 1,000 flips per run and 150,000 candidates examined in total. No clock is used (the result must not depend on machine speed).
+6. **Check before adopting.** The triangles found are written out as a triangulation and checked with the current intersection sweep (`detectStrictKinks`) and for collapsed triangles. If the check disagrees, the original mesh is restored. GCPs, edge nodes, supplement pairs, auxiliary vertices, the centroid and the fan values are unchanged.
+
+The overlap resolution so far (`resolveOverlaps`, `IncrementalMesh#repairBad`, `healBad`) only accepts a flip when both resulting triangles pass (or a replacement of a region re-triangulated on the paper plane when all of it passes), so it cannot reach a mesh that needs a flip which does not reduce the number of failing triangles. This is why a `strict` mesh reachable by repeated incremental updates did not come out of a build from scratch.
+
 ## Boundary Vertex Completion (`calculatePlainVertices`)
 
 The `Tin` needs extra control points (`b0`–`b3` for the four bbox corners; V3 adds up to 32 more on the bbox sides) so the forward and backward planes share an enclosing polygon. The implementation is `calculateVerticesCore()` in `src/boundary-vertices.ts:427`–`616`.

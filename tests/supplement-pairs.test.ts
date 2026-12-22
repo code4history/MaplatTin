@@ -613,7 +613,7 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bu
 // 設計書 §10: サブマップ（bounds あり）。V3 は bounds を対応点の内外の検査にしか使わないので、
 // bounds の外へ出る補完点があっても害は無いはず。
 describe("サブマップ（bounds あり）", () => {
-  it("延岡のサブマップ（1932_nobeoka_sub0）は strict に戻せず、補完の手順に入らない（#91 と同じ）", () => {
+  it("延岡のサブマップ（1932_nobeoka_sub0）は、補完の手順では strict に戻せず、補完の手順に入らない（#91 と同じ）。既定では、その後の辺の反転の探索が strict にする", () => {
     const compiled = loadMapFixture("1932_nobeoka").sub_maps![0].compiled!;
     const options: Options = {
       bounds: compiled.bounds as [number, number][],
@@ -622,13 +622,23 @@ describe("サブマップ（bounds あり）", () => {
       points: compiled.points,
       edges: compiled.edges
     };
-    const tin = new Tin(options);
+    // 補完の手順だけの結果は、辺の反転の探索（MaplatTin#101）を切って確かめる
+    const tin = new Tin({ ...options, strictFlipSearch: false });
     tin.updateTin();
     expect(tin.strict_status).toBe(Tin.STATUS_LOOSE);
     expect(tin.supplementPairs).toHaveLength(0);
-    const without = new Tin({ ...options, supplementPairs: false });
+    const without = new Tin({ ...options, supplementPairs: false, strictFlipSearch: false });
     without.updateTin();
     expect(JSON.stringify(tin.getCompiled())).toBe(JSON.stringify(without.getCompiled()));
+    // 既定では、探索が strict にする（補完点は足さない。補完点を切った指定でも同じ網）
+    const searched = new Tin(options);
+    searched.updateTin();
+    expect(searched.strict_status).toBe(Tin.STATUS_STRICT);
+    expect(searched.supplementPairs).toHaveLength(0);
+    expect(searched.rebuildDiagnostics!.flipSearch).toBeDefined();
+    const searchedWithout = new Tin({ ...options, supplementPairs: false });
+    searchedWithout.updateTin();
+    expect(JSON.stringify(searched.getCompiled())).toBe(JSON.stringify(searchedWithout.getCompiled()));
   });
 
   it(

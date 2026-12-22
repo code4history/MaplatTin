@@ -219,8 +219,10 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
     REAL_DATA_TIMEOUT_MS * 2
   );
 
-  // V2 は strict になるが、V3 は第 1 段・第 2 段でも救えない入力（乱数 1500 件のうち 3 件。四隅でも救えない）
-  it("救えない入力は、元の結果（#94 と同じ出力）を返す", () => {
+  // V2 は strict になるが、V3 は第 1 段・第 2 段でも救えない入力（乱数 1500 件のうち 3 件。四隅でも救えない）。
+  // 補助頂点の手当てが救えないことは、辺の反転の探索（MaplatTin#101）を切って確かめる。既定では、その後の
+  // 探索が strict にする（輪は 36 区分のまま・手当ての印は付かない）
+  it("救えない入力は、元の結果（#94 と同じ出力）を返す。既定では、その後の辺の反転の探索が strict にする", () => {
     const points: PointSet[] = [
       [[438.857, 109.416], [438.737, 305.068]],
       [[438.35, 225.301], [-16.822, 497.068]],
@@ -237,12 +239,19 @@ describe("手当ては、必要なときだけ・戻せるときだけ", () => {
       [Tin.MODE_STRICT, Tin.STATUS_ERROR, "4b548941ccaba512"],
       [Tin.MODE_AUTO, Tin.STATUS_LOOSE, "b415f79ce29c995f"]
     ] as const) {
-      const tin = new Tin({ wh: [1000, 800], points, strictMode: mode });
+      const tin = new Tin({ wh: [1000, 800], points, strictMode: mode, strictFlipSearch: false });
       tin.updateTin();
       expect(tin.strict_status).toBe(status);
       expect(tin.boundaryDiagnostics!.ringRescue).toBeUndefined();
       expect(tin.getCompiled().vertices_points).toHaveLength(36);
       expect(digest(tin.getCompiled())).toBe(expected);
+      const searched = new Tin({ wh: [1000, 800], points, strictMode: mode });
+      searched.updateTin();
+      expect(searched.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(searched.rebuildDiagnostics!.flipSearch).toBeDefined();
+      expect(searched.boundaryDiagnostics!.ringRescue).toBeUndefined();
+      expect(searched.getCompiled().vertices_points).toHaveLength(36);
+      expect(searched.collapsedTriangles).toEqual([]);
     }
   });
 

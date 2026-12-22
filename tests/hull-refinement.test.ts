@@ -142,13 +142,22 @@ function hasCollapsedTriangle(tins: Tin["tins"]): boolean {
   });
 }
 
+// 辺の反転の探索（MaplatTin#101）は、どの試行も strict にならなかった後に、最初の試行の網から別の網を作る。
+// 試行の出どころは探索を切って確かめ、既定では、探索が strict にした入力だけが「試行のものでない網」になることを
+// 確かめる。
 describe("扇形: 採用する三角網の出どころ", () => {
-  it.each(["strict", "auto"] as const)("strictMode=%s", (mode) => {
+  it.each([
+    ["strict", false],
+    ["auto", false],
+    ["strict", true],
+    ["auto", true]
+  ] as const)("strictMode=%s・辺の反転の探索=%s", (mode, strictFlipSearch) => {
     const bad: string[] = [];
     let recovered = 0;
     let fellBack = 0;
+    let searched = 0;
     for (const seed of SEEDS) {
-      const tin = new Tin({ wh: [1000, 1000], points: scatter(seed, false), strictMode: mode });
+      const tin = new Tin({ wh: [1000, 1000], points: scatter(seed, false), strictMode: mode, strictFlipSearch });
       const runs: { excluded: number; tins: Tin["tins"] }[] = [];
       const internals = tin as unknown as {
         buildWithHull: (strict: unknown, attempt: (excluded: ReadonlySet<string>) => unknown) => unknown;
@@ -161,6 +170,14 @@ describe("扇形: 採用する三角網の出どころ", () => {
           return value;
         });
       tin.updateTin();
+      if (tin.rebuildDiagnostics?.flipSearch) {
+        // 探索が strict にした網。どの試行のものでもなく、strict で、つぶれた三角形も無い
+        searched++;
+        if (tin.strict_status !== Tin.STATUS_STRICT || hasCollapsedTriangle(tin.tins) || runs.some((run) => run.tins === tin.tins)) {
+          bad.push(`seed ${seed}: 探索が採った網が strict でないか、試行の網のまま`);
+        }
+        continue;
+      }
       if (!runs.some((run) => run.tins === tin.tins)) bad.push(`seed ${seed}: 採用した三角網がどの試行のものでもない`);
       if (tin.strict_status === Tin.STATUS_STRICT) {
         if (runs.length > 1) recovered++;
@@ -181,5 +198,8 @@ describe("扇形: 採用する三角網の出どころ", () => {
     // 試験が意味を持つ: 組み直して strict に戻る seed も、戻らず最初の三角網に戻す seed もある
     expect(recovered).toBeGreaterThan(0);
     expect(fellBack).toBeGreaterThan(0);
-  }, 120000);
+    // 探索を切れば、探索の網は 1 つも無い。既定では、探索が strict にする seed がある
+    if (strictFlipSearch) expect(searched).toBeGreaterThan(0);
+    else expect(searched).toBe(0);
+  }, 240000);
 });
