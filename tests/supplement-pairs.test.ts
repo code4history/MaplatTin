@@ -371,6 +371,37 @@ describe("部分集合の入力で、手間の上限の使い方を確かめる�
     REAL_DATA_TIMEOUT_MS
   );
 
+  // MaplatTin#97: まとめて組むと、一部の点が strict を壊す（strict にならない、または strict に戻すときにその点の
+  // 辺が制約から外れて効かなくなる）入力。前は、手間が上限に届いて、何も足さずに終わっていた。壊した点だけを
+  // 外して、残りをもう一度まとめて組む
+  it.each([
+    // strict に戻るが、10 点のうち 6 点が効かない。残りの 4 点を採用（食い込み 12.06% → 10.41%）
+    ["tatebayashi_kaei_jokamachi", 601, 78, 4, 0.1042, 0.1206, 0],
+    // strict に戻るが、2 点のうち 1 点が効かない（0.51% → 0.06%）
+    ["tatebayashi_castle_akimoto", 679, 59, 1, 0.0007, 0.0051, 0],
+    // strict にならない。最初の試行で strict を壊した凸包の辺の端点の 1 点を外す（2.40% → 0.10%）
+    ["naramachi_yasui_bunko", 11, 62, 1, 0.0011, 0.024, 1]
+  ] as const)(
+    "%s（seed %i・%i 点）: strict を壊した点だけを外し、残りの %i 点を採用する（食い込み %f 以下）",
+    (name, seed, size, count, intrusionLimit, before, culpritRetries) => {
+      const tin = build(name, seed, size);
+      const without = build(name, seed, size, { supplementPairs: false });
+      expect(tin.strict_status).toBe(Tin.STATUS_STRICT);
+      expect(tin.kinks).toBeUndefined();
+      expect(orientationFlips(tin)).toBe(0);
+      expect(tin.supplementDiagnostics).toMatchObject({ rounds: 1, batches: 1, perEdge: 0, culpritRetries, extraBuilds: 1 });
+      expect(tin.supplementPairs).toHaveLength(count);
+      // 足す前（補完点を使わない結果）の食い込みは、前の版の結果と同じ
+      expect(intrusionFraction(without, 0)).toBeGreaterThan(before - 1e-4);
+      expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(intrusionLimit);
+      expect(intrusionFraction(tin, 1)).toBeLessThanOrEqual(intrusionFraction(without, 1));
+      // 手間は、上限 ＋ 1 ＋ 追加の組み直し 1 回分（上限 1 つ分）まで
+      const { cost, budget } = tin.supplementDiagnostics!;
+      expect(cost).toBeLessThanOrEqual(2 * budget + 1);
+    },
+    REAL_DATA_TIMEOUT_MS
+  );
+
   it.each([
     ["1932_nobeoka", 579, 44],
     ["tatebayashi_kaei_jokamachi", 83, 35]
@@ -424,7 +455,7 @@ describe.each([
   const make = (extra: Partial<Options>) => new Tin({ ...input, strictMode: Tin.MODE_AUTO, ...extra });
 
   it(
-    "strict を保ち、補完点を使わない結果より悪くならず、手間が上限を 1 以上は超えない",
+    "strict を保ち、補完点を使わない結果より悪くならず、手間が上限 ＋ 1（壊した点を外した組み直しをしたら、もう上限 1 つ分）を超えない",
     () => {
       const without = make({ supplementPairs: false });
       without.updateTin();
@@ -434,7 +465,11 @@ describe.each([
       expect(orientationFlips(tin)).toBeLessThanOrEqual(orientationFlips(without));
       expect(intrusionFraction(tin, 0)).toBeLessThanOrEqual(intrusionFraction(without, 0) + 1e-12);
       const diagnostics = tin.supplementDiagnostics;
-      if (diagnostics) expect(diagnostics.cost).toBeLessThanOrEqual(diagnostics.budget + 1);
+      // MaplatTin#97: 壊した点・効かない点を外した組み直し（extraBuilds 回。最大 1）には、上限 1 つ分の手間を足す
+      if (diagnostics) {
+        expect(diagnostics.extraBuilds).toBeLessThanOrEqual(1);
+        expect(diagnostics.cost).toBeLessThanOrEqual(diagnostics.budget * (1 + diagnostics.extraBuilds) + 1);
+      }
     },
     REAL_DATA_TIMEOUT_MS * 2
   );

@@ -2251,19 +2251,34 @@ export class Tin extends Transform {
         const cache = measured && samePairs(measured.pairs, pairs) ? measured.cache : new Map();
         const before = attempts;
         let result: T;
+        // 凸包の辺を全部制約にした最初の試行で strict を壊した凸包の辺の、端点の補完点（MaplatTin#97）
+        const culprits = new Set<number>();
         try {
-          result = this.buildWithHull(trialMode, (excludedHull) => {
-            // 手間の上限を超えたら、この組み直しは諦める（呼び出し側が状態を戻す）
-            if (attempts - before >= maxAttempts) throw OUT_OF_BUDGET;
-            return counted(cache, trialMode, false)(excludedHull);
-          });
+          result = this.buildWithHull(
+            trialMode,
+            (excludedHull) => {
+              // 手間の上限を超えたら、この組み直しは諦める（呼び出し側が状態を戻す）
+              if (attempts - before >= maxAttempts) throw OUT_OF_BUDGET;
+              return counted(cache, trialMode, false)(excludedHull);
+            },
+            (edges, indices) => {
+              for (const edge of edges) {
+                for (const position of edge) {
+                  const id = indices[position];
+                  if (typeof id !== "string" || !id.startsWith("e")) continue;
+                  const node = Number(id.slice(1));
+                  if (node >= edgeBase) culprits.add(node);
+                }
+              }
+            },
+          );
         } catch (error) {
           if (error !== OUT_OF_BUDGET) throw error;
           buildCost += attempts - before;
-          return undefined;
+          return { culprits: [...culprits] };
         }
         buildCost += attempts - before;
-        if (!result.boundary || this.strict_status !== Tin.STATUS_STRICT) return undefined;
+        if (!result.boundary || this.strict_status !== Tin.STATUS_STRICT) return { culprits: [...culprits] };
         return {
           result,
           analysis: analyzeMesh(this.tins!.forw!, this.pointsSet!.forw.features, result.boundary.forwHull.all),
@@ -2296,6 +2311,7 @@ export class Tin extends Transform {
   private buildWithHull<T extends { boundary?: BoundaryCandidate }>(
     strict: StrictMode,
     attempt: (excludedHull: ReadonlySet<string>) => T,
+    onFirstCulprits?: (edges: Edge[], pointIndices: (number | string)[]) => void,
   ): T {
     interface Entry {
       value: T;
@@ -2347,6 +2363,7 @@ export class Tin extends Transform {
         current.value.boundary!.forwHull.applied,
         pointIndices(),
       ).filter((edge) => !excluded.has(hullEdgeKey(edge)));
+      if (i === 0) onFirstCulprits?.(culprits, pointIndices());
       if (culprits.length === 0) break;
       for (const edge of culprits) excluded.add(hullEdgeKey(edge));
       current = run(excluded);
