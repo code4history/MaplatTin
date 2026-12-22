@@ -70,6 +70,7 @@ import { counterPoint, createPoint, vertexCalc } from "./vertexutils.ts";
 import { resolveOverlaps } from "./strict-overlap.ts";
 import { findCollapsedTriangles, type CollapsedTriangle } from "./collapsed-triangles.ts";
 import { reliefEdgeKey, relieveCollapsedTriangles, type ReliefTriangle } from "./collapse-relief.ts";
+import { relieveFlippedTriangles } from "./flip-relief.ts";
 import { findHullCulprits } from "./hull-culprits.ts";
 import { convexHullEdges, hullEdgeKey } from "./hull-edges.ts";
 import {
@@ -87,6 +88,7 @@ import {
   type SupplementHost,
   type SupplementPair,
   type SupplementPairRecord,
+  type VertexId,
 } from "./supplement-pairs.ts";
 import type { SearchIndex } from "./searchutils.ts";
 import type { PointsSetBD, VertexPosition } from "./types/tin.ts";
@@ -106,9 +108,9 @@ type RawPointsSet = { forw: Feature<Point>[]; bakw: Feature<Point>[]; edges: Edg
 /**
  * 補完点の一覧を持つ compiled（Transform の型には無い項目。読み手は無視してよい）。
  *
- * 一覧の `kind` の種類は、Tin の {@link SupplementPairRecord} が正（`"hullEdge"`・`"collapsedTriangle"`）。
- * `@maplat/transform` の型が `"hullEdge"` しか持たない版では、この型の上の `kind` は `"hullEdge"` に
- * 絞られて見えるが、実際の値には `"collapsedTriangle"` も入る（読み手は種類で分岐しないこと）。
+ * 一覧の `kind` の種類は、Tin の {@link SupplementPairRecord} が正（`"hullEdge"`・`"collapsedTriangle"`・
+ * `"flippedTriangle"`）。`@maplat/transform` の型が `"hullEdge"` しか持たない版では、この型の上の `kind` は
+ * `"hullEdge"` に絞られて見えるが、実際の値にはほかの種類も入る（読み手は種類で分岐しないこと）。
  */
 export type CompiledWithSupplement = CompiledTransformData & {
   supplementPairs?: SupplementPairRecord[];
@@ -1223,10 +1225,48 @@ export class Tin extends Transform {
     if (this.useV2Algorithm || !this.useSupplementPairs) return;
     if (this.strict_status !== Tin.STATUS_STRICT || !this.tins?.forw || !this.pointsSet) return;
     if (!this.hasCollapsedTriangles()) return;
+    const { triangles, required } = this.reliefInputs();
+    const relieved = relieveCollapsedTriangles(triangles, required, (this.edgeNodes ?? []).length);
+    if (!relieved) return;
+    this.replaceReliefTriangles(triangles, relieved.triangles, true);
+    this.addReliefPoints(relieved.added, "collapsedTriangle");
+  }
+
+  /**
+   * 裏返った三角形の手当て（MaplatTin#92）: strict にならなかった網で、周りは正しいのに 1 つだけ向きが
+   * 食い違う三角形が数か所（`MAX_FLIP_RELIEFS` まで）だけ残るとき、補完点を 1 点ずつ足して解く（置き方は
+   * flip-relief.ts）。裏返った三角形と、越えられた辺を挟んだ隣の三角形の 2 つを、補完点を囲む 4 つの三角形に
+   * 替えるだけで、ほかの三角形・補助頂点・重心には触らない。
+   *
+   * 替えた網が strict（裏返った三角形が無く、両面に交差が無い）になるときだけ採る。ならなければ、何も
+   * 変えない（今までどおり strict_error、auto は loose）。足した点は `supplementPairs` に
+   * `kind: "flippedTriangle"` で載る。入力ではないので、`updateTin()` のたびに作り直す。
+   * 補完点を使わない指定（`supplementPairs: false`）・V2・loose 指定には足さない。
+   */
+  private relieveFlippedTriangles(): void {
+    if (this.useV2Algorithm || !this.useSupplementPairs) return;
+    if (this.strictMode === Tin.MODE_LOOSE || !this.tins?.forw || !this.pointsSet) return;
+    // strict 指定は strict_error、auto は loose へ組み直した後（紙面の三角網は strict の試行のまま）
+    const failed = this.strictMode === Tin.MODE_STRICT ? Tin.STATUS_ERROR : Tin.STATUS_LOOSE;
+    if (this.strict_status !== failed) return;
+    const { triangles, required } = this.reliefInputs();
+    const relieved = relieveFlippedTriangles(triangles, required, (this.edgeNodes ?? []).length);
+    if (!relieved) return;
+    const kept = this.captureBuild();
+    // loose の地理面の三角網は、紙面の三角網と対応しない。紙面の三角網から写し直す
+    this.replaceReliefTriangles(triangles, relieved.triangles, false);
+    this.detectStrictKinks(1);
+    if (!this.isStrict()) {
+      this.restoreBuild(kept);
+      return;
+    }
+    this.addReliefPoints(relieved.added, "flippedTriangle");
+  }
+
+  /** 手当て（つぶれ・裏返り）に渡す形の三角網と、分けてはいけない辺（必須エッジ）。 */
+  private reliefInputs(): { triangles: ReliefTriangle[]; required: Set<string> } {
     const keys = ["a", "b", "c"] as PropertyTriKey[];
-    const nameOf = (ids: readonly (number | string)[]) => ids.map(String).sort().join("|");
-    const forwFeatures = this.tins.forw.features as Tri[];
-    const triangles = forwFeatures.map((tri): ReliefTriangle => {
+    const triangles = (this.tins!.forw!.features as Tri[]).map((tri): ReliefTriangle => {
       const ring = tri.geometry!.coordinates[0];
       return {
         ids: keys.map((key) => tri.properties![key].index) as ReliefTriangle["ids"],
@@ -1235,21 +1275,33 @@ export class Tin extends Transform {
       };
     });
     // 必須エッジ（pointsSet の中の位置で持つ）を、頂点の添字の鍵にする
-    const pointFeatures = this.pointsSet.forw.features;
+    const pointFeatures = this.pointsSet!.forw.features;
     const indexAt = (position: number) => pointFeatures[position].properties!.target.index as number | string;
     const required = new Set(
-      (this.pointsSet.edges as Edge[]).map(([from, to]) => reliefEdgeKey(indexAt(from), indexAt(to))),
+      (this.pointsSet!.edges as Edge[]).map(([from, to]) => reliefEdgeKey(indexAt(from), indexAt(to))),
     );
-    const firstNode = (this.edgeNodes ?? []).length;
-    const relieved = relieveCollapsedTriangles(triangles, required, firstNode);
-    if (!relieved) return;
+    return { triangles, required };
+  }
 
-    // 替えた 2 つの三角形だけを外し、作った 4 つを末尾に足す（残りの三角形は、元の並びのまま）
-    const kept = new Set(relieved.triangles.map(({ ids }) => nameOf(ids)));
-    const survives = (tri: Tri) => kept.has(nameOf(keys.map((key) => tri.properties![key].index)));
-    const original = new Set(triangles);
-    const created = relieved.triangles
-      .filter((triangle) => !original.has(triangle))
+  /**
+   * 手当てが替えた三角形だけを外し、作った三角形を末尾に足す（残りの三角形は、元の並びのまま）。
+   *
+   * @param original {@link reliefInputs} の三角網（`this.tins.forw` と同じ並び）
+   * @param replaced 手当ての結果の三角網（替えなかった三角形は `original` と同じ物）
+   * @param keepBakw 地理面の三角網が紙面の三角網を写した物なら true（残る三角形はそのまま使う）。
+   *   false なら、地理面の三角網を、紙面の三角網から全部写し直す
+   */
+  private replaceReliefTriangles(
+    original: readonly ReliefTriangle[],
+    replaced: readonly ReliefTriangle[],
+    keepBakw: boolean,
+  ): void {
+    const forwFeatures = this.tins!.forw!.features as Tri[];
+    const kept = new Set(replaced);
+    const survives = (_: Tri, index: number) => kept.has(original[index]);
+    const known = new Set(original);
+    const created = replaced
+      .filter((triangle) => !known.has(triangle))
       .map((triangle) =>
         polygon([[...triangle.paper, triangle.paper[0]]], {
           a: { geom: triangle.geo[0], index: triangle.ids[0] },
@@ -1257,22 +1309,32 @@ export class Tin extends Transform {
           c: { geom: triangle.geo[2], index: triangle.ids[2] },
         }) as Tri
       );
-    const bakwFeatures = (this.tins.bakw?.features ?? forwFeatures.map((tri) => counterTri(tri))) as Tri[];
+    const forw = [...forwFeatures.filter(survives), ...created];
+    const bakwFeatures = keepBakw ? (this.tins!.bakw?.features as Tri[] | undefined) : undefined;
     this.tins = {
-      forw: featureCollection([...forwFeatures.filter(survives), ...created]) as Tins,
-      bakw: featureCollection([...bakwFeatures.filter(survives), ...created.map((tri) => counterTri(tri))]) as Tins,
+      forw: featureCollection(forw) as Tins,
+      bakw: featureCollection(
+        bakwFeatures
+          ? [...bakwFeatures.filter(survives), ...created.map((tri) => counterTri(tri))]
+          : forw.map((tri) => counterTri(tri)),
+      ) as Tins,
     };
+  }
 
-    // 足した点を、中継点・補完点の末尾（補助頂点の手前）に入れる
+  /** 手当てで足した点を、中継点・補完点の末尾（補助頂点の手前）に入れ、補完点の一覧に載せる。 */
+  private addReliefPoints(
+    added: readonly { id: string; paper: Position; geo: Position; edge: [VertexId, VertexId]; anchor: VertexId }[],
+    kind: SupplementPairRecord["kind"],
+  ): void {
     const forwPoints: Feature<Point>[] = [];
     const bakwPoints: Feature<Point>[] = [];
     const records: SupplementPairRecord[] = [];
     this.edgeNodes ??= [];
-    for (const { id, paper, geo, edge, anchor } of relieved.added) {
+    for (const { id, paper, geo, edge, anchor } of added) {
       const forwPoint = createPoint(paper, geo, id);
       forwPoints.push(forwPoint);
       bakwPoints.push(counterPoint(forwPoint));
-      records.push({ node: this.edgeNodes.length, kind: "collapsedTriangle", edge, anchor });
+      records.push({ node: this.edgeNodes.length, kind, edge, anchor });
       this.edgeNodes.push([paper, geo]);
     }
     const isAuxiliary = (feature: Feature<Point>) => String(feature.properties!.target.index).startsWith("b");
@@ -1282,12 +1344,21 @@ export class Tin extends Transform {
       return featureCollection([...features.slice(0, position), ...extra, ...features.slice(position)]);
     };
     this.pointsSet = {
-      forw: insertAt(this.pointsSet.forw.features, forwPoints),
-      bakw: insertAt(this.pointsSet.bakw.features, bakwPoints),
-      edges: this.pointsSet.edges,
+      forw: insertAt(this.pointsSet!.forw.features, forwPoints),
+      bakw: insertAt(this.pointsSet!.bakw.features, bakwPoints),
+      edges: this.pointsSet!.edges,
     };
     this.supplementRecords = [...this.supplementRecords, ...records];
     this.addIndexedTin();
+  }
+
+  /**
+   * 全部を組み直した後の手当て: 裏返った三角形（strict にならなかった網）、つぶれた三角形（strict の網）の順。
+   * 裏返りが解けて strict になった網には、続けて、つぶれの手当てが掛かる。
+   */
+  private relieveTriangles(): void {
+    this.relieveFlippedTriangles();
+    this.relieveCollapsedTriangles();
   }
 
   /**
@@ -1487,7 +1558,7 @@ export class Tin extends Transform {
     this.rebuildAll();
     // つぶれた三角形の手当てと、strict の最終判定（MaplatTin#131）。組み直しの手順が全部済んでから、
     // つぶれた三角形を補完点で消し、それでも残るなら strict と報告しない。auto は loose の三角網へ組み直す
-    this.relieveCollapsedTriangles();
+    this.relieveTriangles();
     // 輪の辺が点を通る形のつぶれ（MaplatTin#133）は、輪を広げて組み直す。済まなければ、最終判定へ進む
     if (!this.retryWithRingClearance() && this.finalizeStrictStatus()) this.rebuildAll(Tin.MODE_LOOSE);
     this.finishUpdate();
@@ -1517,7 +1588,7 @@ export class Tin extends Transform {
     let adopted = false;
     try {
       this.rebuildAll();
-      this.relieveCollapsedTriangles();
+      this.relieveTriangles();
       adopted = this.isStrict() && !this.hasCollapsedTriangles();
     } catch {
       // 余裕を取った輪で組めなければ、採らない
@@ -1532,7 +1603,7 @@ export class Tin extends Transform {
     if (this.strictMode === Tin.MODE_STRICT) {
       // 余裕を取らない網へ戻す（同じ入力を同じ手順で組むので、最初の網と同じになる）。最終判定は呼び出し側
       this.rebuildAll();
-      this.relieveCollapsedTriangles();
+      this.relieveTriangles();
       return false;
     }
     // auto は、余裕を取らない strict の網へは戻さない（つぶれた三角形が残る網なので、最終判定がすぐに捨てて

@@ -188,7 +188,7 @@ GCP of A–B. A–Q and Q–B then replace A–B as constrained hull edges and `
   The flag is an option of the instance: it is **not written to `compiled`**, so after `setCompiled()` followed by
   `updateTin()` the instance's own setting applies (default `true`). Where a map stores the flag is the editor's business.
   `tin.supplementPairs` lists the current pairs (`{ node, forw, bakw, kind, edge, anchor }`, internal coordinates);
-  `kind` is `"hullEdge"` (this section) or `"collapsedTriangle"` (next section).
+  `kind` is `"hullEdge"` (this section), `"collapsedTriangle"` or `"flippedTriangle"` (next sections).
 - Cost: about 1.3–3× `updateTin()` for maps that have a dropped hull edge; no change otherwise. The procedure has an
   effort budget (the effort of the first triangulation × 1, counting a placement trial as 0.4): when it is reached, for
   example for dense, jittered grids whose hull edges have many nearby points, it gives up and keeps the result without
@@ -248,6 +248,31 @@ of the smaller margin. If a world file request falls back to extrapolation,
 the reported diagnostics come from the extrapolation search.
 `getCompiled()` omits these diagnostics. The property is `undefined` for V2
 and after loading a compiled TIN.
+
+#### Relief for an isolated flipped triangle (`kind: "flippedTriangle"`)
+
+A triangle (A, B, P) of the paper plane is flipped on the geographic plane when P′ lies beyond the opposite edge
+A′–B′. Swapping the diagonal A–B for P–X (X is the far vertex of the neighbour (A, B, X)) removes most of these, but
+not when the quadrilateral A, P, B, X is not convex on the paper plane; the triangulation then was not `strict`
+(`strict_error`, or `loose` for `auto`) even though only one triangle deep inside it was wrong.
+
+When a V3 triangulation fails `strict` with at most 8 flipped triangles, each of them is replaced, together with
+its neighbour across the crossed edge, by four triangles around a supplement pair Q on A–B. On the geographic plane
+Q′ lies on the segment P′–X′, at "area of the flipped triangle ÷ sum of the two triangles' areas" (measured on the
+paper plane) from P′; on the paper plane Q divides A–B at the ratio at which the line X′–P′ divides A′–B′. No other
+triangle, auxiliary vertex or the centroid changes. `tin.supplementPairs` lists it with `kind: "flippedTriangle"`,
+`edge: [A, B]` and `anchor: P`.
+
+- It only applies when P′ is inside the triangle A′B′X′ and the depth by which it crossed A′–B′ is at most half of
+  the distance from A′–B′ to X′. A deeper crossing is an inconsistency of the data (a misplaced GCP, for example):
+  forcing `strict` would squeeze the triangle into a sliver, so the result stays `strict_error` / `loose` as before.
+- Flipped triangles that share an edge are out of scope: both sides of an edge being flipped means the edge itself
+  is reversed (two GCPs placed the wrong way round, for example), not a single wrong spot in correct surroundings.
+- All or nothing: if any flipped triangle cannot be solved (the edge to split is a constrained edge, there is no
+  triangle across it, the triangle has an auxiliary vertex, …), or the replaced triangulation still has a
+  crossing, nothing is added.
+- Like the other supplement pairs it is not input and is recomputed on every `updateTin()`. It is not added with
+  `supplementPairs: false`, for `loose`, or for V2.
 
 ### Remaining collapsed triangles (`tin.collapsedTriangles`)
 

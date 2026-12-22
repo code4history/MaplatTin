@@ -11,9 +11,9 @@ export declare const FORMAT_VERSION_V3 = 3.00001;
 /**
  * 補完点の一覧を持つ compiled（Transform の型には無い項目。読み手は無視してよい）。
  *
- * 一覧の `kind` の種類は、Tin の {@link SupplementPairRecord} が正（`"hullEdge"`・`"collapsedTriangle"`）。
- * `@maplat/transform` の型が `"hullEdge"` しか持たない版では、この型の上の `kind` は `"hullEdge"` に
- * 絞られて見えるが、実際の値には `"collapsedTriangle"` も入る（読み手は種類で分岐しないこと）。
+ * 一覧の `kind` の種類は、Tin の {@link SupplementPairRecord} が正（`"hullEdge"`・`"collapsedTriangle"`・
+ * `"flippedTriangle"`）。`@maplat/transform` の型が `"hullEdge"` しか持たない版では、この型の上の `kind` は
+ * `"hullEdge"` に絞られて見えるが、実際の値にはほかの種類も入る（読み手は種類で分岐しないこと）。
  */
 export type CompiledWithSupplement = CompiledTransformData & {
     supplementPairs?: SupplementPairRecord[];
@@ -400,6 +400,36 @@ export declare class Tin extends Transform {
      * 補完点を使わない指定（`supplementPairs: false`）・V2・strict でない網には足さない。
      */
     private relieveCollapsedTriangles;
+    /**
+     * 裏返った三角形の手当て（MaplatTin#92）: strict にならなかった網で、周りは正しいのに 1 つだけ向きが
+     * 食い違う三角形が数か所（`MAX_FLIP_RELIEFS` まで）だけ残るとき、補完点を 1 点ずつ足して解く（置き方は
+     * flip-relief.ts）。裏返った三角形と、越えられた辺を挟んだ隣の三角形の 2 つを、補完点を囲む 4 つの三角形に
+     * 替えるだけで、ほかの三角形・補助頂点・重心には触らない。
+     *
+     * 替えた網が strict（裏返った三角形が無く、両面に交差が無い）になるときだけ採る。ならなければ、何も
+     * 変えない（今までどおり strict_error、auto は loose）。足した点は `supplementPairs` に
+     * `kind: "flippedTriangle"` で載る。入力ではないので、`updateTin()` のたびに作り直す。
+     * 補完点を使わない指定（`supplementPairs: false`）・V2・loose 指定には足さない。
+     */
+    private relieveFlippedTriangles;
+    /** 手当て（つぶれ・裏返り）に渡す形の三角網と、分けてはいけない辺（必須エッジ）。 */
+    private reliefInputs;
+    /**
+     * 手当てが替えた三角形だけを外し、作った三角形を末尾に足す（残りの三角形は、元の並びのまま）。
+     *
+     * @param original {@link reliefInputs} の三角網（`this.tins.forw` と同じ並び）
+     * @param replaced 手当ての結果の三角網（替えなかった三角形は `original` と同じ物）
+     * @param keepBakw 地理面の三角網が紙面の三角網を写した物なら true（残る三角形はそのまま使う）。
+     *   false なら、地理面の三角網を、紙面の三角網から全部写し直す
+     */
+    private replaceReliefTriangles;
+    /** 手当てで足した点を、中継点・補完点の末尾（補助頂点の手前）に入れ、補完点の一覧に載せる。 */
+    private addReliefPoints;
+    /**
+     * 全部を組み直した後の手当て: 裏返った三角形（strict にならなかった網）、つぶれた三角形（strict の網）の順。
+     * 裏返りが解けて strict になった網には、続けて、つぶれの手当てが掛かる。
+     */
+    private relieveTriangles;
     /**
      * 点群セットを生成します。
      * GCP と中間エッジノードを GeoJSON Point に変換し、後続の三角分割に備えます。

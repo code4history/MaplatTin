@@ -53,16 +53,19 @@ export interface SupplementPairRecord {
    * 補完点を足した理由。
    * - `"hullEdge"`: strict のために制約から外した凸包の辺（#89）
    * - `"collapsedTriangle"`: 片方の面でつぶれた三角形（#131。置き方は collapse-relief.ts）
+   * - `"flippedTriangle"`: 周りは正しいのに 1 つだけ裏返った三角形（#92。置き方は flip-relief.ts）
    */
-  kind: "hullEdge" | "collapsedTriangle";
+  kind: "hullEdge" | "collapsedTriangle" | "flippedTriangle";
   /**
    * `"hullEdge"`: 足した凸包の辺の両端。`"collapsedTriangle"`: 補完点で分けた辺（つぶれた三角形の
-   * いちばん長い辺）の両端。対応点は数、中継点・補完点は "e12"。
+   * いちばん長い辺）の両端。`"flippedTriangle"`: 補完点で分けた辺（裏返った三角形の、越えられた辺）の両端。
+   * 対応点は数、中継点・補完点は "e12"。
    */
   edge: [VertexId, VertexId];
   /**
    * `"hullEdge"`: いちばん凹んだ所の点の添字（弦の範囲に外へ出る点が無いときは省く）。
    * `"collapsedTriangle"`: つぶれた面で `edge` の上に載っていた点の添字。
+   * `"flippedTriangle"`: 地理面で `edge` を越えていた点の添字。
    */
   anchor?: VertexId;
 }

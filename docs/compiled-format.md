@@ -60,7 +60,7 @@ type StrictMode    = "strict" | "auto" | "loose";
 // Supplement pair record (see "Supplement pairs"): the coordinates are edgeNodes[node]
 type SupplementPairRecord = {
   node: number;                       // position in edgeNodes (referenced as "e{node}")
-  kind: "hullEdge" | "collapsedTriangle"; // why it was added (a hull edge, or a collapsed triangle)
+  kind: "hullEdge" | "collapsedTriangle" | "flippedTriangle"; // why it was added (a hull edge, a collapsed triangle, or a flipped triangle)
   edge: [number | string, number | string]; // the edge it was added to (GCP index, or "eN")
   anchor?: number | string;           // the point that decided its place (omitted if none)
 };
@@ -311,7 +311,13 @@ readers, never an input).
   are collinear on one plane (a collapsed triangle). `edge` is the edge A–C the point splits (the longest side of
   the collapsed triangle) and `anchor` the point B that lay on A–C on the collapsed plane. The point sits on A–C on
   the plane where the triangle has area, and between B and the opposite vertex on the collapsed plane; it is a
-  vertex of four triangles. Readers need not branch on `kind` (skip kinds they do not know).
+  vertex of four triangles.
+- With `kind: "flippedTriangle"` (MaplatTin #92), the point was added to solve a single triangle flipped on the
+  geographic plane while its surroundings are correct. `edge` is the edge A–B the point splits (the edge of the
+  flipped triangle that was crossed) and `anchor` the point P that lay beyond A′–B′ on the geographic plane. The
+  point sits on A–B on the paper plane, and between P and the opposite vertex on the geographic plane; it is a
+  vertex of four triangles.
+- Readers need not branch on `kind` (skip kinds they do not know).
 - The field is omitted when there is none (maps without a dropped hull edge are unchanged from before).
   `@maplat/transform` ignores it and reads the pairs through `edgeNodes`, so no reader change or format version
   bump is needed (`version` stays 3.00001). V2 never has it.
