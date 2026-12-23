@@ -74,6 +74,7 @@
       <span class="sw" style="background:rgba(192,57,43,0.6)"></span>向きが逆の三角形
       <span class="sw" style="background:#27ae60;height:3px;vertical-align:3px"></span>凸包の辺（三角網にある）
       <span class="sw" style="background:#c0392b;height:3px;vertical-align:3px"></span>凸包の辺（三角網に無い）
+      <span class="sw" style="background:#8e44ad;height:3px;vertical-align:3px"></span>地理の面で組み直した網（loose）
       <span style="color:#c0392b;font-weight:bold;margin-left:10px">×</span> 交差（kinks）
     </p>
 
@@ -81,11 +82,10 @@
       <h2>1. 版（V2 と V3）</h2>
       <p>
         <code>useV2Algorithm: true</code> は V2（<code>getFormatVersion()</code> が 2.00704）、既定は V3（3.00001）です。
-        V2 は画像の四隅に補助頂点を 4 点置き、V3 は対応点の外接矩形に余白を足した四辺形の上に、最大 36 点を置きます。
+        V2 は、画像の範囲を各辺 5% 広げた矩形の四隅に補助頂点を 4 点置き（地理の面では、全部の点を囲むまで広げる）、V3 は対応点の外接矩形に余白を足した四辺形の上に、最大 36 点を置きます。
       </p>
       <p class="look">
-        見るところ: 補助頂点の数と位置（V2 は画像の四隅、V3 は対応点の近くの輪）。四隅だけの V2 では、補助頂点を含む三角形が細長く伸び、
-        対応点の外側の格子が大きく折れます。
+        見るところ: 補助頂点の数と位置（V2 は画像の範囲の少し外の四隅、V3 は対応点の近くの輪）。四隅だけの V2 では、補助頂点を含む三角形が細長く伸びます。
       </p>
       <div class="cases" id="cases-version"></div>
     </section>
@@ -110,7 +110,7 @@
       </p>
       <div class="ctrl">
         <label for="outer-rotation">3 枚目の world file を回す角度</label>
-        <input type="range" id="outer-rotation" min="0" max="60" step="5" value="40">
+        <input type="range" id="outer-rotation" min="0" max="60" step="5" value="15">
         <output id="outer-rotation-value"></output>
       </div>
       <div class="cases" id="cases-outer"></div>
@@ -121,7 +121,7 @@
       <p>
         上の辺 A–B の内側にある対応点 P は、地理の面では辺 A′–B′ の外へ出ています（両面で凸包の形が食い違う入力）。
         strict を保つには凸包の辺 A–B を制約から外すことになり、補助頂点を含む三角形が凸包の内側へ食い込みます。
-        V3 は、そのような辺に補完点 Q を 1 点足し（紙の面では辺のすぐ外、地理の面では P′ の少し外）、A–Q・Q–B を辺にします。
+        V3 は、そのような辺に補完点 Q を 1 点足し（紙の面では辺のすぐ外。画面ではほぼ辺の上。地理の面では P′ の少し外）、A–Q・Q–B を辺にします。
         補完点は入力ではなく、<code>updateTin()</code> のたびに対応点から作り直されます。<code>supplementPairs: false</code> で切れます。
       </p>
       <p class="look">
@@ -142,6 +142,8 @@
       <p class="look">
         見るところ: チェックを入れると、内側の 2 点の地理側が入れ替わり、三角網が折り返します。赤い三角形（紙の面から写すと向きが逆になる三角形）は
         3 枚とも同じですが、× 印（<code>kinks</code>）と逆変換の例外は strict にだけ出て、auto は loose に変わります（逆変換が通る）。
+        loose になった 2 枚の右の面には、地理の面で組み直した網（<code>tins.bakw</code>。紫の線）を重ねています。loose は、紙の面から写した網ではなく、
+        この組み直した網で逆変換するので、逆変換の側には折り返しがありません（順変換と逆変換が別の網になり、一対一は保証しない）。
         チェックを外すと、赤い三角形が消え、strict と auto はどちらも strict になります。
       </p>
       <div class="ctrl">

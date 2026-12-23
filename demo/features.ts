@@ -36,6 +36,8 @@ interface Built {
   vertices: [Pos, Pos][];
   /** 補完点（紙・地理） */
   supplements: [Pos, Pos][];
+  /** 地理の面で独立に組み直した三角網 tins.bakw（strict_status が loose のときだけ。逆変換はこの網を使う） */
+  looseGeo: Pos[][];
   /** 地理の面の交差（strict_error のときだけ） */
   kinks: Pos[];
   /** 紙の格子を順変換した折れ線（地理の面） */
@@ -212,6 +214,9 @@ function build(options: Options): Built {
   const compiled = tin.getCompiled();
   const vertices = compiled.vertices_points.map(([paper, geo]) => [paper, geo] as [Pos, Pos]);
   const supplements = tin.supplementPairs.map((pair) => [pair.forw, pair.bakw] as [Pos, Pos]);
+  const looseGeo = tin.strict_status === Tin.STATUS_LOOSE
+    ? (tin.tins?.bakw?.features ?? []).map((f) => f.geometry.coordinates[0].slice(0, 3) as Pos[])
+    : [];
   const kinks = (tin.kinks?.bakw?.features ?? []).map((f) => f.geometry.coordinates as Pos);
 
   // 紙の格子を順変換する。外周の外まで引いて、凸包の外側の扱いが見えるようにする
@@ -259,7 +264,7 @@ function build(options: Options): Built {
     };
   });
 
-  return { tin, triangles, vertices, supplements, kinks, grid, hull };
+  return { tin, triangles, vertices, supplements, looseGeo, kinks, grid, hull };
 }
 
 // ─── 描画 ────────────────────────────────────────────────────────────────────
@@ -310,6 +315,7 @@ const COLOR = {
   supplement: "#c2185b",
   hull: "#27ae60",
   hullMissing: "#c0392b",
+  loose: "#8e44ad",
   kink: "#c0392b",
 };
 
@@ -368,6 +374,16 @@ function drawPlane(canvas: HTMLCanvasElement, built: Built, view: View, side: "p
     ctx.strokeStyle = COLOR.edge;
     ctx.lineWidth = 0.7;
     ctx.stroke();
+  }
+
+  if (side === "geo") {
+    // loose: 地理の面で組み直した網（逆変換に使う）を、紙の面から写した網の上に重ねる
+    ctx.strokeStyle = COLOR.loose;
+    ctx.lineWidth = 1.6;
+    for (const t of built.looseGeo) {
+      path(ctx, view, t, true);
+      ctx.stroke();
+    }
   }
 
   for (const edge of built.hull) {
@@ -443,6 +459,7 @@ function factRows(built: Built): [string, string][] {
     ["kinks（地理の面の交差）", String(built.kinks.length)],
     ["補助頂点 vertices_points", `${compiled.vertices_points.length} 点`],
     ["三角形 tins.forw", `${built.triangles.length} 枚（向きが逆: ${built.triangles.filter((t) => t.flipped).length}）`],
+    ...(built.looseGeo.length ? [["地理の面で組み直した tins.bakw", `${built.looseGeo.length} 枚`] as [string, string]] : []),
     ["supplementPairs", `${tin.supplementPairs.length} 点`],
   ];
   if (d) {
