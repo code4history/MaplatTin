@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MaplatTin 三角網の機能の対比</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Helvetica Neue", Arial, sans-serif; background: #eef0f4; color: #222; }
+
+    header {
+      background: #1a2744;
+      color: #fff;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    header h1 { font-size: 15px; }
+    header a { color: #aac; font-size: 12px; }
+
+    main { padding: 10px 16px 24px; max-width: 2200px; margin: 0 auto; }
+    .intro, section > p, .legend { font-size: 13px; line-height: 1.7; }
+    .intro { margin: 6px 0 10px; }
+
+    section {
+      background: #fff;
+      border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    section h2 { font-size: 15px; margin-bottom: 6px; color: #1a2744; }
+    section > p { margin-bottom: 6px; }
+    .look { background: #f4f8ff; border-left: 3px solid #3a7bd5; padding: 4px 10px; }
+    .ctrl { font-size: 13px; margin: 8px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ctrl input[type="range"] { width: 320px; }
+    .ctrl output { font-weight: bold; min-width: 3em; }
+
+    .cases { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+    .card { border: 1px solid #d5d9e2; border-radius: 6px; padding: 8px; background: #fafbfd; }
+    .card h3 { font-size: 13px; margin-bottom: 2px; }
+    .card .opts { display: block; font-size: 11px; color: #555; margin-bottom: 6px; max-width: 608px; }
+    .card .error { color: #c0392b; font-size: 12px; max-width: 608px; }
+    .planes { display: flex; gap: 8px; }
+    canvas { display: block; border: 1px solid #e1e4ea; }
+    table { border-collapse: collapse; margin-top: 6px; font-size: 12px; width: 608px; }
+    th, td { text-align: left; padding: 2px 6px; border-top: 1px solid #e6e8ee; vertical-align: top; }
+    th { font-weight: normal; color: #555; width: 55%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; }
+    td { font-weight: bold; }
+
+    .legend span.sw { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; margin: 0 3px 0 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>MaplatTin 三角網の機能の対比</h1>
+    <a href="./index.html">← compiled の可視化（v2 / v3）へ</a>
+  </header>
+
+  <main>
+    <p class="intro">
+      同じ対応点（合成の 10〜13 組）から、オプションだけを変えて三角網を組み、左に紙の面、右に地理の面を並べます。
+      表の値は、組んだ <code>Tin</code> から読んだものです（「デモ側の計算」と書いた行だけ、この画面が計算しています）。
+      紙の面の点線は画像の範囲（600 × 400）、薄い格子は 50 画素おきで、右の面にはその格子を順変換した線を引いています。
+    </p>
+    <p class="legend">
+      <span class="sw" style="background:#1a2744;border-radius:50%"></span>対応点
+      <span class="sw" style="background:#e67e22"></span>補助頂点
+      <span class="sw" style="background:#c2185b;transform:rotate(45deg)"></span>補完点
+      <span class="sw" style="background:rgba(58,123,213,0.25)"></span>対応点だけの三角形
+      <span class="sw" style="background:rgba(243,156,18,0.45)"></span>補助頂点を含む三角形
+      <span class="sw" style="background:rgba(192,57,43,0.6)"></span>向きが逆の三角形
+      <span class="sw" style="background:#27ae60;height:3px;vertical-align:3px"></span>凸包の辺（三角網にある）
+      <span class="sw" style="background:#c0392b;height:3px;vertical-align:3px"></span>凸包の辺（三角網に無い）
+      <span class="sw" style="background:#8e44ad;height:3px;vertical-align:3px"></span>地理の面で組み直した網（loose）
+      <span style="color:#c0392b;font-weight:bold;margin-left:10px">×</span> 交差（kinks）
+    </p>
+
+    <section id="sec-version">
+      <h2>1. 版（V2 と V3）</h2>
+      <p>
+        <code>useV2Algorithm: true</code> は V2（<code>getFormatVersion()</code> が 2.00704）、既定は V3（3.00001）です。
+        V2 は、画像の範囲を各辺 5% 広げた矩形の四隅に補助頂点を 4 点置き（地理の面では、全部の点を囲むまで広げる）、V3 は対応点の外接矩形に余白を足した四辺形の上に、最大 36 点を置きます。
+      </p>
+      <p class="look">
+        見るところ: 補助頂点の数と位置（V2 は画像の範囲の少し外の四隅、V3 は対応点の近くの輪）。四隅だけの V2 では、補助頂点を含む三角形が細長く伸びます。
+      </p>
+      <div class="cases" id="cases-version"></div>
+    </section>
+
+    <section id="sec-outer">
+      <h2>2. 凸包の外側（扇形外挿と world file 外周）</h2>
+      <p>
+        既定は、重心からの扇形で外側を延長します（扇形外挿）。<code>outerTransform: "worldFile"</code> と <code>worldFile</code> を渡すと、
+        四辺形の外側を world file（図の全体に当てた 1 つのアフィン変換）で変換し、補助頂点もその world file で置きます。
+        world file 外周は、余白を 50% まで試しても、補助頂点を含む三角形の向きの反転が無くならないと採られず、扇形外挿で組み直します
+        （<code>boundaryDiagnostics.outerTransform</code> が <code>"extrapolate"</code>、<code>fallbackReason</code> が <code>"boundaryFlips"</code>）。
+      </p>
+      <p>
+        Tin が見るのは反転の有無だけで、world file が対応点にどれだけ合うか（当てはまり）は測りません。
+        当てはまりを見て world file を渡すかどうかを決めるのは、呼び出し側です。表の残差は、目安としてこの画面が計算した値です。
+      </p>
+      <p class="look">
+        見るところ: 輪の外側の格子。この入力は、縦を縮めて斜めにずらした写し方（1 つのアフィン変換にはよく合うが、相似ではない）です。
+        world file 外周（2 枚目）では、外側の格子が内側と同じ傾きの平行線のまま続きます。扇形外挿（1 枚目）は 1 つの縮尺と回転で延長するので、
+        外側の格子が内側と違う形になり、輪のところで折れます。下のつまみで 3 枚目の world file を回すと、この入力では、0°（2 枚目と同じ）→
+        5〜20°（合わないまま採られ、余白 <code>margin</code> が広がり、外側だけ回る）→ 25° 以上（採られずに扇形外挿。1 枚目と同じ網）と変わります。
+      </p>
+      <div class="ctrl">
+        <label for="outer-rotation">3 枚目の world file を回す角度</label>
+        <input type="range" id="outer-rotation" min="0" max="60" step="5" value="15">
+        <output id="outer-rotation-value"></output>
+      </div>
+      <div class="cases" id="cases-outer"></div>
+    </section>
+
+    <section id="sec-supplement">
+      <h2>3. 補完点（supplementPairs）</h2>
+      <p>
+        上の辺 A–B の内側にある対応点 P は、地理の面では辺 A′–B′ の外へ出ています（両面で凸包の形が食い違う入力）。
+        strict を保つには凸包の辺 A–B を制約から外すことになり、補助頂点を含む三角形が凸包の内側へ食い込みます。
+        V3 は、そのような辺に補完点 Q を 1 点足し（紙の面では辺のすぐ外。画面ではほぼ辺の上。地理の面では P′ の少し外）、A–Q・Q–B を辺にします。
+        補完点は入力ではなく、<code>updateTin()</code> のたびに対応点から作り直されます。<code>supplementPairs: false</code> で切れます。
+      </p>
+      <p class="look">
+        見るところ: 上の辺。補完点なしでは、凸包の辺（赤の破線）が三角網に無く、橙の三角形が P まで食い込みます。
+        補完点ありでは、紅の菱形（Q）が足され、凸包の辺が全部緑になり、橙の三角形は凸包の外側だけになります。
+      </p>
+      <div class="cases" id="cases-supplement"></div>
+    </section>
+
+    <section id="sec-strict">
+      <h2>4. strict の判定（strictMode と strict_status・kinks）</h2>
+      <p>
+        <code>strictMode: "strict"</code> は、紙の面の三角網を地理の面へ写して逆変換にも使います。写した三角網に交差があると
+        <code>strict_status</code> が <code>"strict_error"</code> になり、交差の位置が <code>kinks</code> に入り、逆変換は例外になります。
+        <code>"auto"</code>（既定）は、交差が無ければ <code>"strict"</code>、あれば <code>"loose"</code>（地理の面で独立に三角網を組む。一対一は保証しない）になります。
+        <code>"loose"</code> は、常に <code>"loose"</code> です。
+      </p>
+      <p class="look">
+        見るところ: チェックを入れると、内側の 2 点の地理側が入れ替わり、三角網が折り返します。赤い三角形（紙の面から写すと向きが逆になる三角形）は
+        3 枚とも同じですが、× 印（<code>kinks</code>）と逆変換の例外は strict にだけ出て、auto は loose に変わります（逆変換が通る）。
+        loose になった 2 枚の右の面には、地理の面で組み直した網（<code>tins.bakw</code>。紫の線）を重ねています。loose は、紙の面から写した網ではなく、
+        この組み直した網で逆変換するので、逆変換の側には折り返しがありません（順変換と逆変換が別の網になり、一対一は保証しない）。
+        チェックを外すと、赤い三角形が消え、strict と auto はどちらも strict になります。
+      </p>
+      <div class="ctrl">
+        <label><input type="checkbox" id="strict-fold" checked> 内側の 2 点の地理側を入れ替える（折り返しを作る）</label>
+      </div>
+      <div class="cases" id="cases-strict"></div>
+    </section>
+  </main>
+
+  <script type="module" src="./demo/features.ts"></script>
+</body>
+</html>
