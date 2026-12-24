@@ -24,6 +24,18 @@ import {
   type VertexId
 } from "./supplement-pairs.ts";
 
+/**
+ * 置き場所を調べる外周の辺の数の上限。1 本調べるたびに全部の点を見るので、外周の辺が多い入力（点が円周に並ぶ
+ * 形など）で、調べる手間が三角網を組む手間に近づかないようにする。同梱の地図で調べる辺は 3〜13 本（外周の辺は 7〜21 本）。
+ */
+export const MAX_LOOSE_SCANS = 32;
+/** 外接円が辺に届くかを調べる回数の上限（点 1 つあたり）。 */
+const REACH_TESTS_PER_POINT = 64;
+/** 外接円が辺に届くかの判定の余裕（弦の長さに対する割合）。補完点を外へ出す量（1e-4）と丸めの分。 */
+const REACH_SLACK = 1e-3;
+/** 外接円の半径が、弦の長さのこの倍より大きい三角形は、届くかどうかを計算で決めない（届くものとして扱う）。 */
+const REACH_TRUSTED_RADIUS = 1e9;
+
 /** 外接円の内側にあるときの `incircle × orient2d` の符号（robust-predicates は y 軸が下向きの約束）。 */
 const INSIDE = Math.sign(incircle(0, 0, 1, 0, 0, 1, 0.25, 0.25) * orient2d(0, 0, 1, 0, 0, 1));
 
@@ -40,8 +52,9 @@ export interface LooseSupplements {
  * loose の三角網に足す補完点を決める。
  *
  * 1. 対応点だけの紙の面の三角網 `tins` を読み、地理の面の向きが多数派と逆の三角形が無ければ、何も足さない。
- * 2. 三角網の外周の辺（紙の面の凸包の辺）ごとに、地理の面で弦の外へ出る点があれば、候補 Q を 1 点作る
- *    （置き方は strict と同じ `proposeSupplementCandidate`）。
+ * 2. 三角網の外周の辺（紙の面の凸包の辺）のうち、向きが逆の三角形の外接円が届く辺ごとに、地理の面で
+ *    弦の外へ出る点があれば、候補 Q を 1 点作る（置き方は strict と同じ `proposeSupplementCandidate`）。
+ *    調べる辺は `MAX_LOOSE_SCANS` 本まで。
  * 3. Q を三角網に挿入したときに消える三角形（外接円が Q を含み、必須エッジを越えずにつながる範囲）を
  *    求める。その中に裏返った三角形が無い候補は、足しても何も直らないので捨てる。必須エッジに重なる
  *    外周の辺にも足さない。
@@ -49,7 +62,7 @@ export interface LooseSupplements {
  *    Q′ の高さを決める（式は strict の `fitToKernel` と同じ）。核が空の候補は捨てる。
  *
  * 候補どうしで消える範囲が重なるときは、先の候補を残す。合計は `MAX_SUPPLEMENT_PAIRS` まで。
- * 三角網は組まない。手間は、三角形の数と、外周の辺の数 × 点の数に比例する。
+ * 三角網は組まない。手間は、三角形の数と、調べる辺の数（上限あり）× 点の数に比例する。
  *
  * @param tins 対応点（と必須エッジの中継点）だけの、紙の面の制約付き三角網
  * @param features その三角網を組んだ点（`tins` の頂点の `index` で引ける）
@@ -117,9 +130,11 @@ export function proposeLooseSupplements(
   for (let n = 0; n < corners.length; n++) incident[fill[corners[n]]++] = Math.floor(n / 3);
   /** 三角形 t の辺 i–j の向こうの三角形。無ければ（外周の辺なら）-1。 */
   const across = (t: number, i: number, j: number): number => {
-    for (let n = offset[i]; n < offset[i + 1]; n++) {
+    // 付く三角形が少ない方の端点の周りを探す（1 点に三角形が集まる扇形の網でも、手間が点の数の 2 乗にならない）
+    const [near, far] = offset[i + 1] - offset[i] <= offset[j + 1] - offset[j] ? [i, j] : [j, i];
+    for (let n = offset[near]; n < offset[near + 1]; n++) {
       const u = incident[n];
-      if (u !== t && (corners[u * 3] === j || corners[u * 3 + 1] === j || corners[u * 3 + 2] === j)) return u;
+      if (u !== t && (corners[u * 3] === far || corners[u * 3 + 1] === far || corners[u * 3 + 2] === far)) return u;
     }
     return -1;
   };
@@ -133,20 +148,32 @@ export function proposeLooseSupplements(
     return constrained.has(i < j ? i * count + j : j * count + i);
   };
 
+  // 2. 外周の辺（向こうに三角形が無い辺。三角形の中の位置で持つ）
+  const hull: number[] = [];
+  for (let corner = 0; corner < corners.length; corner++) {
+    const t = Math.floor(corner / 3);
+    if (across(t, corners[corner], corners[t * 3 + ((corner + 1) % 3)]) < 0) hull.push(corner);
+  }
+  // 調べる辺を絞る: Q を挿入して消える三角形は、外接円が Q を含む。Q は辺のすぐ外にあるので、向きが逆の
+  // 三角形の外接円が届かない辺は、足しても逆の三角形が消えない。届く辺だけを候補にする
+  const reached = reachedByFlipped(points, corners, paperSign, product, majority, hull);
+
   const claimed = new Uint8Array(total);
   // 消える範囲に入れた三角形の印（候補の番号）
   const visited = new Int32Array(total);
   let serial = 0;
-  // 2. 外周の辺（向こうに三角形が無い辺）ごとに候補を作る
-  for (let corner = 0; corner < corners.length; corner++) {
-    if (result.pairs.length >= MAX_SUPPLEMENT_PAIRS) break;
+  let scans = 0;
+  for (let h = 0; h < hull.length; h++) {
+    if (!reached[h]) continue;
+    if (result.pairs.length >= MAX_SUPPLEMENT_PAIRS || scans >= MAX_LOOSE_SCANS) break;
+    const corner = hull[h];
     const start = Math.floor(corner / 3);
     const startSide = corner % 3;
     const h0 = corners[corner];
     const h1 = corners[start * 3 + ((startSide + 1) % 3)];
-    if (across(start, h0, h1) >= 0) continue;
     // 必須エッジに重なる外周の辺は、外に点を足しても内側が組み替わらない（必須エッジを越えられない）
     if (isConstrained(h0, h1)) continue;
+    scans++;
     const candidate = proposeSupplementCandidate({ points, majority }, [h0, h1]);
     const ray = candidate?.variants[0][0];
     // 地理の面で外へ出る点が弦の範囲に無い辺には、足さない
@@ -225,6 +252,69 @@ export function proposeLooseSupplements(
     result.pairs.push([ray.paper, rayGeo({ ...ray, height: Math.max(lo, 0) + margin })]);
   }
   return result;
+}
+
+/**
+ * 外周の辺ごとに、向きが逆の三角形の外接円（紙の面）が届くかを返す。
+ *
+ * 届くかどうかは、円の中心から辺までの距離と半径を、浮動小数点の計算で比べる。補完点は辺から弦の長さ ×
+ * `SUPPLEMENT_EPSILON` だけ外に置くので、その分と丸めの分の余裕（弦の長さ × `REACH_SLACK`）を取る。ほぼ
+ * 一直線の三角形（半径が大きすぎて計算が当てにならない）は、届くものとして扱う。届かない辺を届くと言っても、
+ * 後の計算が捨てるだけで、結果は変わらない。
+ *
+ * 手間は、向きが逆の三角形の数 × 外周の辺の数。点の数 × `REACH_TESTS_PER_POINT` 回で打ち切る（残りの
+ * 三角形は見ない。その分、足せる辺を見落とすことがある）。
+ */
+function reachedByFlipped(
+  points: { paper: Position }[],
+  corners: Int32Array,
+  paperSign: Int8Array,
+  product: Int8Array,
+  majority: number,
+  hull: number[]
+): Uint8Array {
+  const reached = new Uint8Array(hull.length);
+  // 辺の端点と長さ
+  const segments = new Float64Array(hull.length * 5);
+  for (let h = 0; h < hull.length; h++) {
+    const t = Math.floor(hull[h] / 3);
+    const A = points[corners[hull[h]]].paper;
+    const B = points[corners[t * 3 + ((hull[h] + 1) % 3)]].paper;
+    segments.set([A[0], A[1], B[0] - A[0], B[1] - A[1], Math.hypot(B[0] - A[0], B[1] - A[1])], h * 5);
+  }
+  let budget = REACH_TESTS_PER_POINT * points.length;
+  for (let t = 0; t < paperSign.length && budget > 0; t++) {
+    // 紙の面で面積 0 の三角形は、外接円が無い（Q を挿入しても消えない）
+    if (product[t] === majority || paperSign[t] === 0) continue;
+    budget -= hull.length;
+    const p = points[corners[t * 3]].paper;
+    const q = points[corners[t * 3 + 1]].paper;
+    const r = points[corners[t * 3 + 2]].paper;
+    const ax = q[0] - p[0];
+    const ay = q[1] - p[1];
+    const bx = r[0] - p[0];
+    const by = r[1] - p[1];
+    const d = 2 * (ax * by - ay * bx);
+    const cx = p[0] + (by * (ax * ax + ay * ay) - ay * (bx * bx + by * by)) / d;
+    const cy = p[1] + (ax * (bx * bx + by * by) - bx * (ax * ax + ay * ay)) / d;
+    const radius = Math.hypot(cx - p[0], cy - p[1]);
+    for (let h = 0; h < hull.length; h++) {
+      if (reached[h]) continue;
+      const length = segments[h * 5 + 4];
+      // 半径が辺に比べて大きすぎる・求まらないときは、届くものとして扱う
+      if (!(radius < REACH_TRUSTED_RADIUS * length)) {
+        reached[h] = 1;
+        continue;
+      }
+      const ex = segments[h * 5 + 2];
+      const ey = segments[h * 5 + 3];
+      const fx = cx - segments[h * 5];
+      const fy = cy - segments[h * 5 + 1];
+      const u = Math.min(1, Math.max(0, (fx * ex + fy * ey) / (length * length)));
+      if (Math.hypot(fx - u * ex, fy - u * ey) <= radius + REACH_SLACK * length) reached[h] = 1;
+    }
+  }
+  return reached;
 }
 
 /** 三角網の全部の三角形のうち、相手の面の向きが多数派と逆（または面積 0）のものの数。 */

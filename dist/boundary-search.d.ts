@@ -65,7 +65,12 @@ export declare function isBetterBoundaryCandidate(a: {
     hasBoundary: boolean;
     diagnostics: Pick<BoundaryDiagnostics, "boundaryTriangleFlips">;
 } | undefined): boolean;
-export declare function countBoundaryFlips(tin: Tins, expectedOrientation?: -1 | 1): number;
+/**
+ * 補助頂点を含む三角形のうち、向きが反転したか、面積が 0 のものの数。
+ *
+ * @param ignore 渡すと、この関数が true を返す頂点を持つ三角形は数えない
+ */
+export declare function countBoundaryFlips(tin: Tins, expectedOrientation?: -1 | 1, ignore?: (index: number | string) => boolean): number;
 export declare function isStarShaped(points: Position[], center: Position, direction: number): boolean;
 /**
  * 外す凸包の辺だけを変えて `searchBoundary` を繰り返すときに、結果が変わらない計算を使い回す入れ物。
@@ -88,4 +93,10 @@ export declare function searchBoundary(params: BoundaryVerticesParams, calculate
 }, gcpCount: number, worldFile?: {
     orientation: -1 | 1;
     accept: (candidate: BoundaryCandidate) => boolean;
-}, excludedHull?: ReadonlySet<string>, cache?: SearchCache): BoundaryCandidate | undefined;
+}, excludedHull?: ReadonlySet<string>, cache?: SearchCache, 
+/**
+ * 渡すと、余白を採るかどうかの判定で、この関数が true を返す頂点を持つ三角形の反転を数えない
+ * （扇形の外挿だけ。診断の `boundaryTriangleFlips` と、どの余白も合格しなかったときの比べ方は、全部を数える）。
+ * loose 指定の補完点（MaplatTin#95）が、補完点を頂点にする三角形の反転のために、試す余白を増やさないようにする。
+ */
+acceptIgnoring?: (index: number | string) => boolean): BoundaryCandidate | undefined;

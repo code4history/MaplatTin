@@ -215,11 +215,14 @@ reduce them (MaplatTin #95).
   `strict` procedure first would take 4–20×).
 - A pair is added only to a hull edge that has a point falling outside it on the geographic plane and whose
   re-triangulated triangles include a reversed one. The geographic position is chosen inside the kernel where every
-  triangle around the point keeps the majority orientation (the same formula as for `strict`). At most 32 pairs.
-  The output of an input with no such edge is bit-identical.
+  triangle around the point keeps the majority orientation (the same formula as for `strict`). At most 32 pairs
+  (and at most 32 hull edges are examined). The output of an input with no such edge is bit-identical.
+- The margin of the auxiliary-vertex ring is chosen without counting the reversed triangles that have a supplement
+  pair as a vertex (counting them would make the pairs lengthen the margin search). `boundaryDiagnostics
+  .boundaryTriangleFlips` does count them, so it can be non-zero for the chosen margin.
 - Safeguard: the reversed triangles are counted again on the result. If the paper-plane triangulation has more of
   them than before, or the total of the two triangulations grows, the pairs are removed and the triangulation is
-  built again (the same result as without them; only then the time is about 2×; 1 of 900 GCP subsets of the
+  built again (the same result as without them; only then the time is about 2×; 3 of 900 GCP subsets of the
   bundled maps).
 - In the bundled data the reversed triangles of the paper-plane triangulation go from 6 to 2 (Nobeoka), 1 to 0
   (Fushimi), 3 to 0 (Miesan), 8 to 1 (Naramachi), 7 to 0 (Tatebayashi castle) and 2 to 0 (Tatebayashi Jokamachi), with

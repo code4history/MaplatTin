@@ -333,6 +333,8 @@ export class Tin extends Transform {
   /** V3 で補完点を足すか（`Options#supplementPairs`）。 */
   useSupplementPairs: boolean;
   private supplementRecords: SupplementPairRecord[] = [];
+  /** loose 指定の補完点を足して組んでいる間だけ: 補完点の頂点（`"e{n}"`）なら true を返す。 */
+  private looseSupplementFilter?: (index: number | string) => boolean;
   private lastSupplementDiagnostics?: SupplementDiagnostics;
   private lastBoundaryDiagnostics?: BoundaryDiagnostics;
   /** `updateTin()` の中で三角網を組んだ試行の数（補助頂点の手当ての手間の上限に使う）。 */
@@ -2193,6 +2195,7 @@ export class Tin extends Transform {
               undefined,
               excludedHull,
               cache,
+              this.looseSupplementFilter,
             );
             // 最初の試行（凸包の辺を全部制約にした・補完点なし・輪を間引かない）で、両面で輪が閉じたら、
             // 重なりを解消する前の紙の面の三角網を取り込む（buildTin は、この三角網をその場で書き換える）
@@ -2444,6 +2447,10 @@ export class Tin extends Transform {
     const proposal = proposeLooseSupplements(interior.forw, rawPointsSet.forw, rawPointsSet.edges, base.edgeNodes);
     if (proposal.pairs.length === 0) return run();
     this.placeSupplements(rawPointsSet, allGcps, base, proposal.pairs);
+    // 余白の探索では、補完点を頂点にする三角形の反転を数えずに余白を決める。数えると、補完点のために試す余白が
+    // 増えて、時間が延びる（その反転も含めた向きが逆の三角形の数は、下の歯止めで数える）
+    this.looseSupplementFilter = (index) =>
+      typeof index === "string" && index.startsWith("e") && Number(index.slice(1)) >= base.edgeNodes;
     try {
       const result = run();
       if (result.boundary) {
@@ -2458,6 +2465,8 @@ export class Tin extends Transform {
       }
     } catch {
       // 補完点を足した点群で組めなければ（必須エッジと両立しない、など）、足さずに組む
+    } finally {
+      this.looseSupplementFilter = undefined;
     }
     this.placeSupplements(rawPointsSet, allGcps, base, []);
     return run();

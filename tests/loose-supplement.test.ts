@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { featureCollection } from "@turf/turf";
 import { Transform, type Edge, type Tins } from "@maplat/transform";
 import constrainedTin from "../src/constrained-tin.ts";
-import { countOrientationFlips, proposeLooseSupplements } from "../src/loose-supplement.ts";
+import { countBoundaryFlips } from "../src/boundary-search.ts";
+import { countOrientationFlips, MAX_LOOSE_SCANS, proposeLooseSupplements } from "../src/loose-supplement.ts";
 import { Tin, type CompiledWithSupplement as Compiled, type Options } from "../src/index.ts";
 import { createPoint } from "../src/vertexutils.ts";
 import { REAL_DATA_TIMEOUT_MS } from "./timeouts.ts";
@@ -296,37 +297,92 @@ describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto"])("loose の compile
   );
 });
 
+const SUBSET_MAPS = [
+  "1932_nobeoka",
+  "fushimijo_maplat",
+  "miesan_ginza_map",
+  "naramachi_yasui_bunko",
+  "tatebayashi_castle_akimoto",
+  "tatebayashi_kaei_jokamachi"
+];
+function mulberry32(seed: number) {
+  let state = seed | 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** 実データの対応点の部分集合（1 回目の乱数で地図、2 回目で点数 20〜99、続けて Fisher–Yates。必須エッジなし）。 */
+function subset(seed: number): Options {
+  const random = mulberry32(seed);
+  const base = fixtureOptions(SUBSET_MAPS[Math.floor(random() * SUBSET_MAPS.length)], Tin.MODE_LOOSE);
+  const size = 20 + Math.floor(random() * 80);
+  const all = [...base.points!];
+  for (let i = all.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [all[i], all[j]] = [all[j], all[i]];
+  }
+  return { ...base, points: all.slice(0, size), edges: [] };
+}
+
+// 余白の探索: 補完点を頂点にする三角形（補完点と補助頂点の三角形）の反転は、余白を採るかどうかの判定で数えない。
+// 数えると、補完点のために試す余白が増えて、時間が延びる
+describe("余白の探索は、補完点を頂点にする三角形の反転で余白を広げない", () => {
+  it("countBoundaryFlips は、ignore が true を返す頂点を持つ三角形を数えない", () => {
+    const tin = new Tin(subset(358));
+    tin.updateTin();
+    const supplements = new Set<number | string>(tin.supplementPairs.map(({ node }) => `e${node}`));
+    expect(supplements.size).toBe(2);
+    expect(countBoundaryFlips(tin.tins!.forw!)).toBe(1);
+    expect(countBoundaryFlips(tin.tins!.forw!, -1, (index) => supplements.has(index))).toBe(0);
+  });
+
+  it(
+    "実データの部分集合（seed 358・47 点）: 補完点と補助頂点の三角形が 1 つ裏返るが、余白は足さないときと同じ 0.1 のまま",
+    () => {
+      const options = subset(358);
+      const without = new Tin({ ...options, supplementPairs: false });
+      without.updateTin();
+      expect(without.boundaryDiagnostics).toMatchObject({ margin: 0.1, boundaryTriangleFlips: 0 });
+      const tin = new Tin(options);
+      tin.updateTin();
+      expect(tin.supplementPairs).toHaveLength(2);
+      // 診断の数は、補完点を頂点にする三角形も数える
+      expect(tin.boundaryDiagnostics).toMatchObject({ margin: 0.1, boundaryTriangleFlips: 1 });
+      expect(tin.rebuildDiagnostics!.fullAttempts).toBe(1);
+      // 裏返った 1 つを含めても、向きが逆の三角形は減る
+      expect(countOrientationFlips(tin.tins!.forw!)).toBeLessThan(countOrientationFlips(without.tins!.forw!));
+    },
+    REAL_DATA_TIMEOUT_MS
+  );
+});
+
+// 外周の辺が多い入力（点が円周に並ぶ）: 1 本調べるたびに全部の点を見るので、調べる辺の数に上限がある
+describe("外周の辺が多い入力", () => {
+  it("調べる辺は MAX_LOOSE_SCANS 本までで、補完点もそれを超えない。逆転は増えない", () => {
+    expect(MAX_LOOSE_SCANS).toBe(32);
+    // 中心 1 点と、円周の 600 点。50 点ごとに、地理の面で内側へ寄せる（隣の点が、地理の面で辺の外へ出る）
+    const points: Points = [[[0, 0], [0, 0]]];
+    for (let k = 0; k < 600; k++) {
+      const angle = (2 * Math.PI * k) / 600;
+      const radius = 1000 + (k % 7);
+      const shrink = k % 50 === 0 ? 0.9 : 1;
+      points.push([
+        [radius * Math.cos(angle), radius * Math.sin(angle)],
+        [radius * Math.cos(angle) * shrink, -radius * Math.sin(angle)]
+      ]);
+    }
+    const without = buildLoose(points, { wh: undefined, supplementPairs: false });
+    const tin = buildLoose(points, { wh: undefined });
+    expect(tin.supplementPairs.length).toBeLessThanOrEqual(MAX_LOOSE_SCANS);
+    expect(orientationFlips(tin)).toBeLessThanOrEqual(orientationFlips(without));
+  });
+});
+
 // 実データの対応点の部分集合（乱数で地図と点を選ぶ）で、補完点を足して逆転が増える入力が無いこと
 describe("実データの部分集合 200 通り", () => {
-  const MAPS = [
-    "1932_nobeoka",
-    "fushimijo_maplat",
-    "miesan_ginza_map",
-    "naramachi_yasui_bunko",
-    "tatebayashi_castle_akimoto",
-    "tatebayashi_kaei_jokamachi"
-  ];
-  function mulberry32(seed: number) {
-    let state = seed | 0;
-    return () => {
-      state = (state + 0x6d2b79f5) | 0;
-      let t = Math.imul(state ^ (state >>> 15), 1 | state);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  function subset(seed: number): Options {
-    const random = mulberry32(seed);
-    const base = fixtureOptions(MAPS[Math.floor(random() * MAPS.length)], Tin.MODE_LOOSE);
-    const size = 20 + Math.floor(random() * 80);
-    const all = [...base.points!];
-    for (let i = all.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [all[i], all[j]] = [all[j], all[i]];
-    }
-    return { ...base, points: all.slice(0, size), edges: [] };
-  }
-
   it(
     "紙の面の三角網の逆転も、両面の合計も、増える入力が無い。4 割以上の入力で減る",
     () => {

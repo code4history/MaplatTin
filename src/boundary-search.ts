@@ -76,7 +76,16 @@ function orientation(a: Position, b: Position, c: Position): number {
   return Math.sign(orient2d(a[0], a[1], b[0], b[1], c[0], c[1]));
 }
 
-export function countBoundaryFlips(tin: Tins, expectedOrientation: -1 | 1 = -1): number {
+/**
+ * 補助頂点を含む三角形のうち、向きが反転したか、面積が 0 のものの数。
+ *
+ * @param ignore 渡すと、この関数が true を返す頂点を持つ三角形は数えない
+ */
+export function countBoundaryFlips(
+  tin: Tins,
+  expectedOrientation: -1 | 1 = -1,
+  ignore?: (index: number | string) => boolean
+): number {
   let count = 0;
   for (const triangle of tin.features) {
     const { a, b, c } = triangle.properties!;
@@ -86,6 +95,7 @@ export function countBoundaryFlips(tin: Tins, expectedOrientation: -1 | 1 = -1):
       )
     )
       continue;
+    if (ignore && [a, b, c].some(({ index }) => ignore(index))) continue;
     const [p, q, r] = triangle.geometry!.coordinates[0];
     const orientationProduct = orientation(p, q, r) * orientation(a.geom, b.geom, c.geom);
     if (orientationProduct * expectedOrientation <= 0) count++;
@@ -171,7 +181,13 @@ export function searchBoundary(
     accept: (candidate: BoundaryCandidate) => boolean;
   },
   excludedHull: ReadonlySet<string> = new Set(),
-  cache?: SearchCache
+  cache?: SearchCache,
+  /**
+   * 渡すと、余白を採るかどうかの判定で、この関数が true を返す頂点を持つ三角形の反転を数えない
+   * （扇形の外挿だけ。診断の `boundaryTriangleFlips` と、どの余白も合格しなかったときの比べ方は、全部を数える）。
+   * loose 指定の補完点（MaplatTin#95）が、補完点を頂点にする三角形の反転のために、試す余白を増やさないようにする。
+   */
+  acceptIgnoring?: (index: number | string) => boolean
 ): BoundaryCandidate | undefined {
   const { minx, maxx, miny, maxy, centroid } = params;
   const width = maxx - minx;
@@ -306,7 +322,11 @@ export function searchBoundary(
       if (worldFile.accept(candidate)) return candidate;
       continue;
     }
-    if (boundaryTriangleFlips === 0 && candidate.hasBoundary) {
+    const acceptedFlips = acceptIgnoring
+      ? countBoundaryFlips(forwTin, expectedOrientation, acceptIgnoring) +
+        countBoundaryFlips(fromGeographic.tin as Tins, expectedOrientation, acceptIgnoring)
+      : boundaryTriangleFlips;
+    if (acceptedFlips === 0 && candidate.hasBoundary) {
       return candidate;
     }
     if (isBetterBoundaryCandidate(candidate, best)) {

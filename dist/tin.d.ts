@@ -175,6 +175,8 @@ export declare class Tin extends Transform {
     /** V3 で補完点を足すか（`Options#supplementPairs`）。 */
     useSupplementPairs: boolean;
     private supplementRecords;
+    /** loose 指定の補完点を足して組んでいる間だけ: 補完点の頂点（`"e{n}"`）なら true を返す。 */
+    private looseSupplementFilter?;
     private lastSupplementDiagnostics?;
     private lastBoundaryDiagnostics?;
     /** `updateTin()` の中で三角網を組んだ試行の数（補助頂点の手当ての手間の上限に使う）。 */
