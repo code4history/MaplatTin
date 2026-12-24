@@ -52,11 +52,12 @@ export function cachedFixture(name: string, strictMode: Options["strictMode"], e
 /**
  * 地図面の三角網 `tins.forw` のうち、地理側の向きが（地図面の向きに対して）多数派と逆か、面積 0 のものの数。
  * 補助頂点を含む三角形も含めて数える。strict の三角網では 0 になる。
+ * `direction` に `"bakw"` を渡すと、地理面の三角網（loose では地理面で独立に組んだもの）で同じ数を数える。
  */
-export function orientationFlips(tin: Tin): number {
+export function orientationFlips(tin: Tin, direction: "forw" | "bakw" = "forw"): number {
   let positive = 0;
   let negative = 0;
-  const signs = tin.tins!.forw!.features.map((triangle) => {
+  const signs = tin.tins![direction]!.features.map((triangle) => {
     const { a, b, c } = triangle.properties!;
     const [p, q, r] = triangle.geometry!.coordinates[0];
     const product =

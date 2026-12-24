@@ -143,7 +143,7 @@ export interface SupplementCandidate {
  * 地理の面で A′–B′ の外へ出る点の集まり S から、いちばん凹んだ所 P\* を取り、P\* から弦へ下ろした足の
  * 紙の面の位置を、弦の長さ × ε だけ外へ出して Q にする。S が空なら弦の中点。
  */
-export declare function proposeSupplementCandidate(analysis: MeshAnalysis, [i, j]: Edge, { lambda, epsilon }?: {
+export declare function proposeSupplementCandidate(analysis: Pick<MeshAnalysis, "points" | "majority">, [i, j]: Edge, { lambda, epsilon }?: {
     lambda?: number | undefined;
     epsilon?: number | undefined;
 }): SupplementCandidate | undefined;

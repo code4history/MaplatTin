@@ -155,7 +155,7 @@ function sliverCounts(tin: Tin): [number, number] {
 }
 
 /** 延岡の副層（bounds を持つ）を作る。 */
-function buildNobeokaSub(strictMode: string, strictFlipSearch = true): Tin {
+function buildNobeokaSub(strictMode: string, strictFlipSearch = true, supplementPairs = true): Tin {
   const map = loadMap("1932_nobeoka") as { sub_maps: { compiled: Record<string, unknown> }[] };
   const compiled = map.sub_maps[0].compiled;
   const tin = new Tin({
@@ -164,6 +164,7 @@ function buildNobeokaSub(strictMode: string, strictFlipSearch = true): Tin {
     vertexMode: compiled.vertexMode as Options["vertexMode"],
     stateFull: false,
     strictFlipSearch,
+    supplementPairs,
   });
   tin.setPoints(compiled.points as Parameters<Tin["setPoints"]>[0]);
   tin.setEdges(compiled.edges as Parameters<Tin["setEdges"]>[0]);
@@ -231,12 +232,21 @@ describe("points on constrained edges map onto the corresponding segment", { tim
 // ここまでの数は、辺の反転の探索（MaplatTin#101）を切ったときのもの。延岡の副層は、今までの手順では strict に
 // ならない（strict 指定は strict_error・auto は loose）。既定では、探索が strict にし、面積ほぼ 0 の三角形は
 // どちらの面にも残らない。
+// loose 指定は、補完点が 1 点付いて（MaplatTin#95）、地図面の面積ほぼ 0 の三角形が 3 → 0 になる（禁止制約の残数も
+// 18 → 11）。補完点を切ると（supplementPairs: false）、今までどおり 3。
 
 describe("延岡の副層の面積がほぼ 0 の三角形", { timeout: REAL_DATA_TIMEOUT_MS }, () => {
+  it("loose・補完点を切る: forw・bakw は [3,0] 個（loose）", () => {
+    const tin = buildNobeokaSub("loose", true, false);
+    expect(tin.strict_status).toBe("loose");
+    expect(tin.supplementPairs).toHaveLength(0);
+    expect(sliverCounts(tin)).toEqual([3, 0]);
+  });
+
   it.each([
     ["strict", [0, 2], "strict_error"],
     ["auto", [0, 0], "loose"],
-    ["loose", [3, 0], "loose"]
+    ["loose", [0, 0], "loose"]
   ] as const)("辺の反転の探索を切る・%s: forw・bakw は %j 個（%s）", (mode, expected, status) => {
     const tin = buildNobeokaSub(mode, false);
     expect(tin.strict_status).toBe(status);
@@ -246,7 +256,7 @@ describe("延岡の副層の面積がほぼ 0 の三角形", { timeout: REAL_DAT
   it.each([
     ["strict", [0, 0], "strict"],
     ["auto", [0, 0], "strict"],
-    ["loose", [3, 0], "loose"]
+    ["loose", [0, 0], "loose"]
   ] as const)("既定・%s: forw・bakw は %j 個（%s）", (mode, expected, status) => {
     const tin = buildNobeokaSub(mode);
     expect(tin.strict_status).toBe(status);

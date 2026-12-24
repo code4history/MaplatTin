@@ -298,6 +298,8 @@ GCP から作り直す（保存した一覧は読み手のための写しで、�
 - 座標は `edgeNodes[node]` に 1 か所だけ持ち、三角形からは `tins_points` の `"e{node}"` で指す。補完点は
   `edgeNodes` の最後の `supplementPairs.length` 件で、`node` の順に並ぶ。
 - `kind` が `"hullEdge"` のとき、`edge` は足した先の凸包の辺 A–B、`anchor` は置き場所を決めた、いちばん凹んだ点。
+  `strict_status` が `"loose"` の compiled にも載る（MaplatTin #95。`loose` 指定では、内側の点が地理の面で外へ出る
+  凸包の辺に足して、紙の面の三角網の、地理の面の向きが逆の三角形を減らす）。形と読み方は同じ。
 - `kind` が `"collapsedTriangle"`（MaplatTin #131）のとき、片方の面で 3 点が一直線に並ぶ（つぶれた）三角形を
   消すために足した点。`edge` は補完点で分けた辺（つぶれた三角形のいちばん長い辺）A–C、`anchor` はつぶれた面で
   A–C の上に載っていた点 B。補完点は、面積のある面では A–C の上、つぶれた面では B と向かいの頂点の間にあり、

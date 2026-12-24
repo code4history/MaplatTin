@@ -125,7 +125,8 @@ export interface Options {
     worldFile?: WorldFile;
     /**
      * V3 だけ。strict のために制約から外した凸包の辺に、システムが補完点（supplementPairs）を足す。
-     * 既定は true。false にすると足さない（#91 と同じ結果）。
+     * loose 指定では、内側の点が地理の面で外へ出る凸包の辺に足して、紙の面の三角網の、地理の面の向きが逆の
+     * 三角形を減らす（MaplatTin#95）。既定は true。false にすると足さない（#91 と同じ結果）。
      */
     supplementPairs?: boolean;
     /**
@@ -276,7 +277,10 @@ export declare class Tin extends Transform {
      * 人間の対応点（`points`）には入らない。`updateTin()` のたびに、対応点だけから作り直される。
      */
     get supplementPairs(): SupplementPair[];
-    /** 直近の `updateTin()` の補完の手順の診断（足す手順に入らなかったときは undefined）。 */
+    /**
+     * 直近の `updateTin()` の補完の手順の診断（足す手順に入らなかったときは undefined）。strict の手順の診断なので、
+     * loose 指定では、補完点が付いても undefined。
+     */
     get supplementDiagnostics(): SupplementDiagnostics | undefined;
     /**
      * Tinクラスのインスタンスを生成します
@@ -513,13 +517,39 @@ export declare class Tin extends Transform {
      * 結果をそのまま返す。
      *
      * 補完点は rawPointsSet と allGcps と edgeNodes の末尾に、添字 `e{n}` で足す（必須エッジの中継点の
-     * 続き番号）。重心・扇形外挿の推定（pointsSetFC・convexBuf）には入れない。loose 指定には足さない
-     * （MaplatTin#95）。
+     * 続き番号）。重心・扇形外挿の推定（pointsSetFC・convexBuf）には入れない。loose 指定では、strict の
+     * 手順を走らせず、対応点だけの三角網の上で置き場所を決めてから 1 回だけ組む
+     * （`buildLooseWithSupplements`。MaplatTin#95）。
      *
+     * @param interior 対応点（と必須エッジの中継点）だけの、両面の三角網
      * @param makeAttempt 点群ごとの探索の入れ物と strict の方式・「三角網の向きを読むだけ」（交差を調べない）を
      *   受け取り、`buildWithHull` に渡す試行を返す
      */
     private buildWithSupplements;
+    /**
+     * 補完点を、点群（rawPointsSet・allGcps・edgeNodes）の末尾に置き直す（前に置いた補完点は除く）。
+     *
+     * @param base 補完点を除いた、それぞれの数
+     * @param pairs 置く補完点（`[紙, 地理]`）の全部
+     */
+    private placeSupplements;
+    /**
+     * loose 指定の三角網に、補完点を足して組む（MaplatTin#95）。
+     *
+     * loose の紙の面の三角網は、地理の面へ写して直す手順が無いので、凸包の辺の内側の点が地理の面で辺の外へ
+     * 出る所で、地理の面の向きが逆の三角形ができる。その辺のすぐ外に補完点を置くと、逆の三角形が減る。
+     *
+     * 置き場所は、対応点だけの紙の面の三角網（`interior.forw`。重心を求めるために、必ず先に組んである）の上で、
+     * 補完点の挿入を計算でなぞって決める（loose-supplement.ts）。三角網は、補完点を足した点群で 1 回だけ組む。
+     * 足す点が無い入力は、今までと同じ 1 回の組み立てで、結果は 1 ビットも変わらない。
+     *
+     * 歯止め: 組んだ結果で、向きが逆の三角形の数を数え直す。紙の面の三角網の数が、足す前（対応点だけの
+     * 三角網の数）より増えたとき・両面の三角網の合計が増えたとき・外周が成立しなかったとき・組めなかった
+     * ときは、補完点を外して組み直す（今までと同じ結果になる）。
+     *
+     * @param run 今の点群で、loose の三角網を組む
+     */
+    private buildLooseWithSupplements;
     /**
      * 凸包の辺を全部制約にして三角網を組み、strict を壊したときは、壊した原因の凸包の辺だけを外して
      * 組み直す。strict に戻るか、外す辺が無くなるまで繰り返し（strict を壊さない範囲で、なるべく多くの
