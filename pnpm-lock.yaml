@@ -22,8 +22,8 @@ importers:
   .:
     dependencies:
       '@maplat/transform':
-        specifier: ^1.1.1
-        version: 1.1.1
+        specifier: ^1.2.0-rc.1
+        version: 1.2.0-rc.1
       '@turf/turf':
         specifier: ^7.4.0
         version: 7.4.0
@@ -457,9 +457,14 @@ packages:
     resolution: {integrity: sha512-oBfH0vSJQx+xsVUE/tFI42JCSrXMKjFcoKbbN4yG2Cv5M2gaOhQyzn9ZO8RZFcQ18Do0c7WWpFbx72R+IhWeZw==}
     engines: {node: '>=20', pnpm: '>=9'}
 
-  '@maplat/transform@1.1.1':
-    resolution: {integrity: sha512-JGB9G/S571yoZcjpzUHZcrwR5z6Q4xvl0k8yhjB7SCz5VSYKMBf76Wwm0/KTYxyAuaLX9tSp4lI/pOULAbrLkQ==}
+  '@maplat/transform@1.2.0-rc.1':
+    resolution: {integrity: sha512-sLJbj4npXLpn7oVBI1WX9CDID/3H6hxp9+ASM/AEiY1SpdEqmXjh6OenYzrQ891nTuxmQ5ddwxWYyzABbfBHEA==}
     engines: {node: '>=20', pnpm: '>=9'}
+    peerDependencies:
+      proj4: ^2.22.0
+    peerDependenciesMeta:
+      proj4:
+        optional: true
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
@@ -2245,7 +2250,7 @@ snapshots:
     dependencies:
       '@turf/turf': 7.4.0
 
-  '@maplat/transform@1.1.1':
+  '@maplat/transform@1.2.0-rc.1':
     dependencies:
       '@turf/turf': 7.4.0
       '@types/geojson': 7946.0.16

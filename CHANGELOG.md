@@ -2,7 +2,7 @@
 
 このプロジェクトの主な変更を記録します。版数は [Semantic Versioning](https://semver.org/) に従います。
 
-## [Unreleased]
+## [1.2.0-rc.1] - 2026-12-24
 
 ### この版で挙動が変わる点 / Behavior changes in this release
 - 三角網を作る前に入力を確かめ、座標の絶対値が `MAX_ABS_COORDINATE`（1e12）を超える入力と、折れ点が `MAX_EDGE_BENDS`（500）個を超える必須エッジは例外になる。1.1.2 で組めていた入力も例外になることがある（#113。下の Changed）。

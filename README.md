@@ -40,7 +40,7 @@ MaplatTin is open-source under the Apache License 2.0 (from version 0.14.2).
 ## Quick Start
 
 <!-- release-pinned:start -->
-> **Current release: `1.1.2`**. This block is the only place in
+> **Current release: `1.2.0-rc.1`**. This block is the only place in
 > this repository that carries a release version; everything outside it is
 > written against the 1.0 release.
 > npm: [`@maplat/tin`](https://www.npmjs.com/package/@maplat/tin)
@@ -95,7 +95,7 @@ are exported so that callers can check before calling Tin.
 
 ```html
 <!-- MaplatTin (UMD) -->
-<script src="https://cdn.jsdelivr.net/npm/@maplat/tin@1.1.2/dist/maplat_tin.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplat/tin@1.2.0-rc.1/dist/maplat_tin.umd.js"></script>
 <script>
   const mapTin = new tin.Tin({ wh: [500, 500] });
 </script>
@@ -105,7 +105,7 @@ Or using ES modules:
 
 ```html
 <script type="module">
-  import Tin from 'https://cdn.jsdelivr.net/npm/@maplat/tin@1.1.2/dist/maplat_tin.js';
+  import Tin from 'https://cdn.jsdelivr.net/npm/@maplat/tin@1.2.0-rc.1/dist/maplat_tin.js';
   const tin = new Tin({ wh: [500, 500] });
 </script>
 ```
