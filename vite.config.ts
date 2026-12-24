@@ -82,7 +82,7 @@ export default defineConfig({
       outDir: "dist-demo",
       emptyOutDir: true,
       rollupOptions: {
-        input: resolve(__dirname, "index.html"),
+        input: [resolve(__dirname, "index.html"), resolve(__dirname, "features.html")],
       },
     },
   server: {
