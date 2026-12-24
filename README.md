@@ -223,7 +223,8 @@ reduce them (MaplatTin #95).
 - Safeguard: the reversed triangles are counted again on the result. If the paper-plane triangulation has more of
   them than before, or the total of the two triangulations grows, the pairs are removed and the triangulation is
   built again (the same result as without them; only then the time is about 2×; 3 of 900 GCP subsets of the
-  bundled maps).
+  bundled maps). The baseline is the count on the GCP-only triangulation before the pairs are added, so with
+  constrained edges the total can rarely end up larger than the triangulation built without the pairs.
 - In the bundled data the reversed triangles of the paper-plane triangulation go from 6 to 2 (Nobeoka), 1 to 0
   (Fushimi), 3 to 0 (Miesan), 8 to 1 (Naramachi), 7 to 0 (Tatebayashi castle) and 2 to 0 (Tatebayashi Jokamachi), with
   3, 1, 3, 5, 4 and 2 pairs. The geographic-plane triangulation (used by the inverse transform and triangulated

@@ -410,27 +410,4 @@ describe("実データの部分集合 200 通り", () => {
 });
 
 // 時間: 置き場所の計算は三角網を組まないので、loose の時間はほとんど増えない（実測は 1.0〜1.2 倍）。
-// 測定の揺れが大きいので、閾値は 2 倍に緩めてある。組む回数が 1 回であることは、上の試験で固定している
-describe("時間", () => {
-  const best = (run: () => void, times = 5) => {
-    let fastest = Infinity;
-    for (let i = 0; i < times; i++) {
-      const start = performance.now();
-      run();
-      fastest = Math.min(fastest, performance.now() - start);
-    }
-    return fastest;
-  };
-
-  it.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko"])(
-    "%s: 補完点を足しても、loose の updateTin() の時間が補完点なしの 2 倍以下",
-    (name) => {
-      const withPairs = new Tin(fixtureOptions(name, Tin.MODE_LOOSE));
-      const without = new Tin({ ...fixtureOptions(name, Tin.MODE_LOOSE), supplementPairs: false });
-      const tWithout = best(() => without.updateTin());
-      const tWith = best(() => withPairs.updateTin());
-      expect(tWith / tWithout).toBeLessThanOrEqual(2);
-    },
-    REAL_DATA_TIMEOUT_MS * 3
-  );
-});
+// 実時間の比は CI の混み具合で揺れるので試験にしない。組む回数が 1 回であることは、上の試験で固定している

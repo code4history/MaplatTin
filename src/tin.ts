@@ -2444,7 +2444,13 @@ export class Tin extends Transform {
     run: () => T,
   ): T {
     const base = { raw: rawPointsSet.forw.length, gcps: allGcps.length, edgeNodes: this.edgeNodes!.length };
-    const proposal = proposeLooseSupplements(interior.forw, rawPointsSet.forw, rawPointsSet.edges, base.edgeNodes);
+    let proposal: ReturnType<typeof proposeLooseSupplements>;
+    try {
+      proposal = proposeLooseSupplements(interior.forw, rawPointsSet.forw, rawPointsSet.edges, base.edgeNodes);
+    } catch {
+      // 置き場所の計算で予期しない例外が出ても、loose の組み立ては補完点なしで今までどおり通す
+      return run();
+    }
     if (proposal.pairs.length === 0) return run();
     this.placeSupplements(rawPointsSet, allGcps, base, proposal.pairs);
     // 余白の探索では、補完点を頂点にする三角形の反転を数えずに余白を決める。数えると、補完点のために試す余白が
