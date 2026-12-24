@@ -205,7 +205,7 @@ export interface SupplementCandidate {
  * 紙の面の位置を、弦の長さ × ε だけ外へ出して Q にする。S が空なら弦の中点。
  */
 export function proposeSupplementCandidate(
-  analysis: MeshAnalysis,
+  analysis: Pick<MeshAnalysis, "points" | "majority">,
   [i, j]: Edge,
   { lambda = SUPPLEMENT_LAMBDA, epsilon = SUPPLEMENT_EPSILON } = {}
 ): SupplementCandidate | undefined {

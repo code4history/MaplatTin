@@ -55,6 +55,7 @@ function checkBoundary(
   );
   expect(corners).toHaveLength(4);
 
+  const supplements = new Set<number | string>(tin.supplementPairs.map(({ node }) => `e${node}`));
   const meshes = [tin.tins!.forw!, tin.tins!.bakw!];
   for (const [direction, mesh] of meshes.entries()) {
     const verticesOf = (triangle: (typeof mesh.features)[number]) => {
@@ -89,15 +90,17 @@ function checkBoundary(
     expect(
       neighbors.every((ns) => ns.some((index) => !isAuxiliary(index)))
     ).toBe(true);
+    // 補完点（凸包の辺のすぐ外に、システムが足した対応点）につながる隅は、GCP につながる隅と同じに数える
     expect(
-      neighbors.filter((ns) => !ns.some((index) => typeof index === "number"))
+      neighbors.filter((ns) => !ns.some((index) => typeof index === "number" || supplements.has(index)))
     ).toHaveLength(cornersWithoutGcp[direction]);
   }
 }
 
 it.each([
   ["1932_nobeoka", false, 0.1, [0, 0], 0],
-  ["1932_nobeoka", true, 0.1, [0, 0], 18],
+  // loose 指定の補完点（MaplatTin#95）が 1 点付き、禁止制約の残数が 18 → 11 に減る
+  ["1932_nobeoka", true, 0.1, [0, 0], 11],
   ["fushimijo_maplat", false, 0.1, [0, 0], 0],
   ["miesan_ginza_map", false, 0.1, [0, 0], 0],
   ["tatebayashi_castle_akimoto", false, 0.225, [0, 0], 0],

@@ -181,9 +181,9 @@ GCP of A–B. A–Q and Q–B then replace A–B as constrained hull edges and `
   needed are not produced). If a human GCP already sits where a supplement pair would go, none is added.
 - They are not in `tin.points`, are not used for the centroid or the fan extrapolation, but take part in the
   triangulation and the hull edges. Limits: 4 rounds, 32 pairs in total, each hull edge tried once.
-- Only for V3 (V4 inherits it) with `strict` or `auto` that ends in `strict`. **`loose` gets no supplement pairs**
-  (its output is the same as before; tracked in MaplatTin#95). Nothing is added when the triangulation cannot be made
-  `strict` (the hull-edge triangulation is kept). V2 is unchanged.
+- Only for V3 (V4 inherits it) with `strict` or `auto` that ends in `strict`. Nothing is added when the
+  triangulation cannot be made `strict` (the hull-edge triangulation is kept). `loose` gets supplement pairs by a
+  separate procedure (see "Supplement pairs for `loose`" below). V2 is unchanged.
 - `new Tin({ ..., supplementPairs: false })` turns it off (the result equals the version without the feature).
   The flag is an option of the instance: it is **not written to `compiled`**, so after `setCompiled()` followed by
   `updateTin()` the instance's own setting applies (default `true`). Where a map stores the flag is the editor's business.
@@ -201,6 +201,39 @@ GCP of A–B. A–Q and Q–B then replace A–B as constrained hull edges and `
   `@maplat/transform` reads them as they are) and lists them in the optional `supplementPairs` array
   ([compiled format](docs/compiled-format.md)). Editors show them as "supplement points" (補完点), distinct from the
   GCPs people place.
+
+#### Supplement pairs for `loose`
+
+The paper-plane triangulation of `loose` (used by the forward transform) is never repaired against the geographic
+plane, so where a point inside a hull edge falls outside that edge on the geographic plane, triangles with reversed
+geographic orientation appear. With `loose`, too, Tin adds one supplement pair just outside such a hull edge to
+reduce them (MaplatTin #95).
+
+- The position is decided by tracing the insertion of the point on the paper-plane triangulation of the GCPs alone
+  (the one that is always built to find the centroid). The `strict` procedure is not run and the triangulation is
+  built only once: `updateTin()` takes 1.0–1.2× the time without supplement pairs (deciding them by running the
+  `strict` procedure first would take 4–20×).
+- A pair is added only to a hull edge that has a point falling outside it on the geographic plane and whose
+  re-triangulated triangles include a reversed one. The geographic position is chosen inside the kernel where every
+  triangle around the point keeps the majority orientation (the same formula as for `strict`). At most 32 pairs
+  (and at most 32 hull edges are examined). The output of an input with no such edge is bit-identical.
+- The margin of the auxiliary-vertex ring is chosen without counting the reversed triangles that have a supplement
+  pair as a vertex (counting them would make the pairs lengthen the margin search). `boundaryDiagnostics
+  .boundaryTriangleFlips` does count them, so it can be non-zero for the chosen margin.
+- Safeguard: the reversed triangles are counted again on the result. If the paper-plane triangulation has more of
+  them than before, or the total of the two triangulations grows, the pairs are removed and the triangulation is
+  built again (the same result as without them; only then the time is about 2×; 3 of 900 GCP subsets of the
+  bundled maps). The baseline is the count on the GCP-only triangulation before the pairs are added, so with
+  constrained edges the total can rarely end up larger than the triangulation built without the pairs.
+- In the bundled data the reversed triangles of the paper-plane triangulation go from 6 to 2 (Nobeoka), 1 to 0
+  (Fushimi), 3 to 0 (Miesan), 8 to 1 (Naramachi), 7 to 0 (Tatebayashi castle) and 2 to 0 (Tatebayashi Jokamachi), with
+  3, 1, 3, 5, 4 and 2 pairs. The geographic-plane triangulation (used by the inverse transform and triangulated
+  independently) is re-triangulated around the pairs, so its count may go either way (Naramachi 137 to 141,
+  Tatebayashi castle 29 to 26, the other four unchanged). The total of the two decreases on every map.
+- `supplementPairs: false` turns it off (the output equals the previous `loose`). `kind` is `"hullEdge"`.
+  `supplementDiagnostics` is `undefined` (it reports the `strict` procedure).
+- Nothing is added to the triangulation that `auto` switches to `loose` after crossings remain in its `strict`
+  attempt (that triangulation is the output of the `strict` procedure and already differs from the one of `loose`).
 
 #### Relief for collapsed triangles (`kind: "collapsedTriangle"`)
 

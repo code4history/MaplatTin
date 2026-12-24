@@ -4,6 +4,7 @@ import { Tin, type Options } from "../src/index.ts";
 import naramachi from "./maps/naramachi_yasui_bunko.json";
 import nobeoka from "./maps/1932_nobeoka.json";
 import { REAL_DATA_TIMEOUT_MS } from "./timeouts.ts";
+import { orientationFlips } from "./supplement-fixtures.ts";
 
 const worldFile: WorldFile = {
   xScale: 1, xSkew: 0, xOrigin: 0.5,
@@ -201,8 +202,8 @@ it("strict と loose は実際に使う三角網で余白を選ぶ", () => {
   });
 
   // 既定（補完点あり）: この入力は外れた凸包の辺が出て、補完点が付く。strict は strict のまま余白 0.15 を選び、
-  // 補完点を足した三角網では探索の時点の反転も 0 になる。loose には補完点を足さない（MaplatTin#95）ので、
-  // 指定なしと同じ
+  // 補完点を足した三角網では探索の時点の反転も 0 になる。loose にも、同じ辺（1–0）に補完点が 1 点付き
+  // （MaplatTin#95）、紙の面の三角網の逆転が 1 → 0 になって、狭い余白 0.15 で world file 外周が成立する
   const withPairs = new Tin({ points, strictMode: "strict", outerTransform: "worldFile", worldFile });
   withPairs.updateTin();
   expect(withPairs.strict_status).toBe("strict");
@@ -213,10 +214,13 @@ it("strict と loose は実際に使う三角網で余白を選ぶ", () => {
   const looseWithPairs = new Tin({ points, strictMode: "loose", outerTransform: "worldFile", worldFile });
   looseWithPairs.updateTin();
   expect(looseWithPairs.strict_status).toBe("loose");
-  expect(looseWithPairs.supplementPairs).toHaveLength(0);
+  expect(looseWithPairs.supplementPairs).toHaveLength(1);
+  expect(looseWithPairs.supplementPairs[0]).toMatchObject({ kind: "hullEdge", edge: [1, 0], anchor: 4 });
   expect(looseWithPairs.boundaryDiagnostics).toMatchObject({
-    margin: 0.225, boundaryTriangleFlips: 0, outerTransform: "worldFile"
+    margin: 0.15, boundaryTriangleFlips: 0, outerTransform: "worldFile"
   });
+  expect(orientationFlips(looseTin)).toBe(1);
+  expect(orientationFlips(looseWithPairs)).toBe(0);
 });
 
 // 凸包の辺を制約にすると、補助頂点を含む三角形の反転が減り、auto と loose でも 50% の余白で B が成立する

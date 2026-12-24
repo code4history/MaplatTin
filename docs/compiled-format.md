@@ -307,6 +307,9 @@ readers, never an input).
 - The coordinates live only in `edgeNodes[node]`; triangles reference them as `"e{node}"` in `tins_points`. The
   supplement pairs are the last `supplementPairs.length` entries of `edgeNodes`, in `node` order.
 - With `kind: "hullEdge"`, `edge` is the hull edge A–B it was added to and `anchor` the most-dented point.
+  Compiled data whose `strict_status` is `"loose"` can carry them too (MaplatTin #95: with `loose`, a pair is added to
+  a hull edge whose inner point falls outside it on the geographic plane, to reduce the triangles of the paper-plane
+  triangulation whose geographic orientation is reversed). The shape and the way to read them are the same.
 - With `kind: "collapsedTriangle"` (MaplatTin #131), the point was added to remove a triangle whose three points
   are collinear on one plane (a collapsed triangle). `edge` is the edge A–C the point splits (the longest side of
   the collapsed triangle) and `anchor` the point B that lay on A–C on the collapsed plane. The point sits on A–C on

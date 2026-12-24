@@ -90,6 +90,7 @@ import {
   type SupplementPair,
   type SupplementPairRecord,
 } from "./supplement-pairs.ts";
+import { countOrientationFlips, proposeLooseSupplements } from "./loose-supplement.ts";
 import type { SearchIndex } from "./searchutils.ts";
 import type { PointsSetBD, VertexPosition } from "./types/tin.ts";
 import {
@@ -281,7 +282,8 @@ export interface Options {
   worldFile?: WorldFile;
   /**
    * V3 だけ。strict のために制約から外した凸包の辺に、システムが補完点（supplementPairs）を足す。
-   * 既定は true。false にすると足さない（#91 と同じ結果）。
+   * loose 指定では、内側の点が地理の面で外へ出る凸包の辺に足して、紙の面の三角網の、地理の面の向きが逆の
+   * 三角形を減らす（MaplatTin#95）。既定は true。false にすると足さない（#91 と同じ結果）。
    */
   supplementPairs?: boolean;
   /**
@@ -331,6 +333,8 @@ export class Tin extends Transform {
   /** V3 で補完点を足すか（`Options#supplementPairs`）。 */
   useSupplementPairs: boolean;
   private supplementRecords: SupplementPairRecord[] = [];
+  /** loose 指定の補完点を足して組んでいる間だけ: 補完点の頂点（`"e{n}"`）なら true を返す。 */
+  private looseSupplementFilter?: (index: number | string) => boolean;
   private lastSupplementDiagnostics?: SupplementDiagnostics;
   private lastBoundaryDiagnostics?: BoundaryDiagnostics;
   /** `updateTin()` の中で三角網を組んだ試行の数（補助頂点の手当ての手間の上限に使う）。 */
@@ -584,7 +588,10 @@ export class Tin extends Transform {
     });
   }
 
-  /** 直近の `updateTin()` の補完の手順の診断（足す手順に入らなかったときは undefined）。 */
+  /**
+   * 直近の `updateTin()` の補完の手順の診断（足す手順に入らなかったときは undefined）。strict の手順の診断なので、
+   * loose 指定では、補完点が付いても undefined。
+   */
   get supplementDiagnostics(): SupplementDiagnostics | undefined {
     return this.tins && !this.useV2Algorithm ? this.lastSupplementDiagnostics : undefined;
   }
@@ -1720,6 +1727,8 @@ export class Tin extends Transform {
     if (tinForw.features.length === 0 || tinBakw.features.length === 0) {
       throw "TOO LINEAR1";
     }
+    // 対応点だけの三角網（補助頂点・補完点を含まない）。loose 指定の補完点は、この上で決める
+    const interior = { forw: tinForw as Tins, bakw: tinBakw as Tins };
 
     const forCentroid = turfCentroid(pointsSetFC.forw);
     const forwConvex = convex(pointsSetFC.forw);
@@ -2072,7 +2081,7 @@ export class Tin extends Transform {
       };
       const calculateWorld = (params: BoundaryVerticesParams) => calculateWorldFileVertices(params, project);
       const buildWorldFile = (ring?: RingOptions) =>
-        this.buildWithSupplements(strict, rawPointsSet, allGcps, (cache, mode, measureOnly) =>
+        this.buildWithSupplements(strict, rawPointsSet, allGcps, interior, (cache, mode, measureOnly) =>
           (excludedHull) => {
             if (base) {
               const started = performance.now();
@@ -2164,7 +2173,7 @@ export class Tin extends Transform {
     let ringRescue: "thinned" | "corners" | undefined;
     if (isV3) {
       const buildV3 = (ring?: RingOptions) =>
-        this.buildWithSupplements(strict, rawPointsSet, allGcps, (cache, mode, measureOnly) =>
+        this.buildWithSupplements(strict, rawPointsSet, allGcps, interior, (cache, mode, measureOnly) =>
           (excludedHull) => {
             if (base) {
               const started = performance.now();
@@ -2186,6 +2195,7 @@ export class Tin extends Transform {
               undefined,
               excludedHull,
               cache,
+              this.looseSupplementFilter,
             );
             // 最初の試行（凸包の辺を全部制約にした・補完点なし・輪を間引かない）で、両面で輪が閉じたら、
             // 重なりを解消する前の紙の面の三角網を取り込む（buildTin は、この三角網をその場で書き換える）
@@ -2261,9 +2271,11 @@ export class Tin extends Transform {
    * 結果をそのまま返す。
    *
    * 補完点は rawPointsSet と allGcps と edgeNodes の末尾に、添字 `e{n}` で足す（必須エッジの中継点の
-   * 続き番号）。重心・扇形外挿の推定（pointsSetFC・convexBuf）には入れない。loose 指定には足さない
-   * （MaplatTin#95）。
+   * 続き番号）。重心・扇形外挿の推定（pointsSetFC・convexBuf）には入れない。loose 指定では、strict の
+   * 手順を走らせず、対応点だけの三角網の上で置き場所を決めてから 1 回だけ組む
+   * （`buildLooseWithSupplements`。MaplatTin#95）。
    *
+   * @param interior 対応点（と必須エッジの中継点）だけの、両面の三角網
    * @param makeAttempt 点群ごとの探索の入れ物と strict の方式・「三角網の向きを読むだけ」（交差を調べない）を
    *   受け取り、`buildWithHull` に渡す試行を返す
    */
@@ -2271,6 +2283,7 @@ export class Tin extends Transform {
     strict: StrictMode,
     rawPointsSet: RawPointsSet,
     allGcps: BoundaryVerticesParams["allGcps"],
+    interior: { forw: Tins; bakw: Tins },
     makeAttempt: (
       cache: SearchCache,
       mode: StrictMode,
@@ -2288,8 +2301,11 @@ export class Tin extends Transform {
       };
     };
     const run = (mode: StrictMode): T => this.buildWithHull(mode, counted(new Map(), mode, false));
-    // loose 指定には足さない（strict の手順を先に走らせる分、時間が 4〜14 倍になる。MaplatTin#95）
-    if (!this.useSupplementPairs || this.useV2Algorithm || strict === Tin.MODE_LOOSE) return run(strict);
+    if (!this.useSupplementPairs || this.useV2Algorithm) return run(strict);
+    // loose 指定は、strict の手順を走らせない（先に走らせると、時間が 4〜20 倍になる。MaplatTin#95）
+    if (strict === Tin.MODE_LOOSE) {
+      return this.buildLooseWithSupplements(rawPointsSet, allGcps, interior, () => run(strict));
+    }
 
     const trialMode = strict;
     const first = run(trialMode);
@@ -2309,17 +2325,7 @@ export class Tin extends Transform {
       a.length === b.length &&
       a.every((pair, i) => pair.every((position, k) => position[0] === b[i][k][0] && position[1] === b[i][k][1]));
     const setPairs = (pairs: Position[][]) => {
-      rawPointsSet.forw.length = rawCount;
-      rawPointsSet.bakw.length = rawCount;
-      allGcps.length = gcpCount;
-      this.edgeNodes!.length = edgeBase;
-      for (const [forw, bakw] of pairs) {
-        const pt = createPoint(forw, bakw, `e${this.edgeNodes!.length}`);
-        this.edgeNodes!.push([forw, bakw]);
-        rawPointsSet.forw.push(pt);
-        rawPointsSet.bakw.push(counterPoint(pt));
-        allGcps.push({ forw, bakw });
-      }
+      this.placeSupplements(rawPointsSet, allGcps, { raw: rawCount, gcps: gcpCount, edgeNodes: edgeBase }, pairs);
       current = pairs;
     };
     const host: SupplementHost<T, { pairs: Position[][]; state: BuildState }> = {
@@ -2388,6 +2394,88 @@ export class Tin extends Transform {
     this.supplementRecords = outcome.records;
     this.lastSupplementDiagnostics = outcome.diagnostics;
     return outcome.result;
+  }
+
+  /**
+   * 補完点を、点群（rawPointsSet・allGcps・edgeNodes）の末尾に置き直す（前に置いた補完点は除く）。
+   *
+   * @param base 補完点を除いた、それぞれの数
+   * @param pairs 置く補完点（`[紙, 地理]`）の全部
+   */
+  private placeSupplements(
+    rawPointsSet: RawPointsSet,
+    allGcps: BoundaryVerticesParams["allGcps"],
+    base: { raw: number; gcps: number; edgeNodes: number },
+    pairs: Position[][],
+  ): void {
+    rawPointsSet.forw.length = base.raw;
+    rawPointsSet.bakw.length = base.raw;
+    allGcps.length = base.gcps;
+    this.edgeNodes!.length = base.edgeNodes;
+    for (const [forw, bakw] of pairs) {
+      const pt = createPoint(forw, bakw, `e${this.edgeNodes!.length}`);
+      this.edgeNodes!.push([forw, bakw]);
+      rawPointsSet.forw.push(pt);
+      rawPointsSet.bakw.push(counterPoint(pt));
+      allGcps.push({ forw, bakw });
+    }
+  }
+
+  /**
+   * loose 指定の三角網に、補完点を足して組む（MaplatTin#95）。
+   *
+   * loose の紙の面の三角網は、地理の面へ写して直す手順が無いので、凸包の辺の内側の点が地理の面で辺の外へ
+   * 出る所で、地理の面の向きが逆の三角形ができる。その辺のすぐ外に補完点を置くと、逆の三角形が減る。
+   *
+   * 置き場所は、対応点だけの紙の面の三角網（`interior.forw`。重心を求めるために、必ず先に組んである）の上で、
+   * 補完点の挿入を計算でなぞって決める（loose-supplement.ts）。三角網は、補完点を足した点群で 1 回だけ組む。
+   * 足す点が無い入力は、今までと同じ 1 回の組み立てで、結果は 1 ビットも変わらない。
+   *
+   * 歯止め: 組んだ結果で、向きが逆の三角形の数を数え直す。紙の面の三角網の数が、足す前（対応点だけの
+   * 三角網の数）より増えたとき・両面の三角網の合計が増えたとき・外周が成立しなかったとき・組めなかった
+   * ときは、補完点を外して組み直す（今までと同じ結果になる）。
+   *
+   * @param run 今の点群で、loose の三角網を組む
+   */
+  private buildLooseWithSupplements<T extends { boundary?: BoundaryCandidate }>(
+    rawPointsSet: RawPointsSet,
+    allGcps: BoundaryVerticesParams["allGcps"],
+    interior: { forw: Tins; bakw: Tins },
+    run: () => T,
+  ): T {
+    const base = { raw: rawPointsSet.forw.length, gcps: allGcps.length, edgeNodes: this.edgeNodes!.length };
+    let proposal: ReturnType<typeof proposeLooseSupplements>;
+    try {
+      proposal = proposeLooseSupplements(interior.forw, rawPointsSet.forw, rawPointsSet.edges, base.edgeNodes);
+    } catch {
+      // 置き場所の計算で予期しない例外が出ても、loose の組み立ては補完点なしで今までどおり通す
+      return run();
+    }
+    if (proposal.pairs.length === 0) return run();
+    this.placeSupplements(rawPointsSet, allGcps, base, proposal.pairs);
+    // 余白の探索では、補完点を頂点にする三角形の反転を数えずに余白を決める。数えると、補完点のために試す余白が
+    // 増えて、時間が延びる（その反転も含めた向きが逆の三角形の数は、下の歯止めで数える）
+    this.looseSupplementFilter = (index) =>
+      typeof index === "string" && index.startsWith("e") && Number(index.slice(1)) >= base.edgeNodes;
+    try {
+      const result = run();
+      if (result.boundary) {
+        const forw = countOrientationFlips(this.tins!.forw!);
+        if (
+          forw <= proposal.flips &&
+          forw + countOrientationFlips(this.tins!.bakw!) <= proposal.flips + countOrientationFlips(interior.bakw)
+        ) {
+          this.supplementRecords = proposal.records;
+          return result;
+        }
+      }
+    } catch {
+      // 補完点を足した点群で組めなければ（必須エッジと両立しない、など）、足さずに組む
+    } finally {
+      this.looseSupplementFilter = undefined;
+    }
+    this.placeSupplements(rawPointsSet, allGcps, base, []);
+    return run();
   }
 
   /**

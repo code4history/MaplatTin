@@ -590,24 +590,8 @@ describe("Tin.setCompiled() で読んだ補完点", () => {
   });
 });
 
-// loose 指定には補完点を足さない（MaplatTin#95）。出力は #91 と 1 ビットも変わらない
-describe.each(["1932_nobeoka", "tatebayashi_castle_akimoto", "naramachi_yasui_bunko", "miesan_ginza_map", "uno_bus_gtfs_error"])(
-  "loose 指定: %s",
-  (name) => {
-    it(
-      "補完点が 0 で、getCompiled() が #91 と一致する",
-      () => {
-        const tin = buildFixture(name, Tin.MODE_LOOSE);
-        expect(tin.strict_status).toBe(Tin.STATUS_LOOSE);
-        expect(tin.supplementPairs).toHaveLength(0);
-        expect(tin.supplementDiagnostics).toBeUndefined();
-        expect(tin.getCompiled().supplementPairs).toBeUndefined();
-        expect(digest(tin.getCompiled())).toBe(baseline.v3[`${name}:loose` as keyof typeof baseline.v3]);
-      },
-      REAL_DATA_TIMEOUT_MS
-    );
-  }
-);
+// loose 指定の補完点（MaplatTin#95）の試験は tests/loose-supplement.test.ts。`supplementPairs: false` の
+// loose の出力が #91 と 1 ビットも変わらないことは、上の「supplementPairs: false と、外れた辺が無い場合」で確かめている
 
 // サブマップ（bounds あり）。V3 は bounds を対応点の内外の検査にしか使わないので、
 // bounds の外へ出る補完点があっても害は無いはず。
