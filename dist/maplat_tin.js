@@ -7415,7 +7415,13 @@ class rt extends qn {
    * @param run 今の点群で、loose の三角網を組む
    */
   buildLooseWithSupplements(t, e, s, r) {
-    const i = { raw: t.forw.length, gcps: e.length, edgeNodes: this.edgeNodes.length }, o = ea(s.forw, t.forw, t.edges, i.edgeNodes);
+    const i = { raw: t.forw.length, gcps: e.length, edgeNodes: this.edgeNodes.length };
+    let o;
+    try {
+      o = ea(s.forw, t.forw, t.edges, i.edgeNodes);
+    } catch {
+      return r();
+    }
     if (o.pairs.length === 0) return r();
     this.placeSupplements(t, e, i, o.pairs), this.looseSupplementFilter = (a) => typeof a == "string" && a.startsWith("e") && Number(a.slice(1)) >= i.edgeNodes;
     try {
