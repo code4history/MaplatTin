@@ -350,27 +350,40 @@ export class Constrain extends Base {
     const consd = this.consd;
     const len = halfedges.length;
 
-    let flipped: number;
+    let flipped = 0;
+    // 辺 edg を調べ、Delaunay でなければ反転する
+    const check = (edg: number) => {
+      if (consd.has(edg)) {
+        return;
+      }
+      flips.delete(edg);
+
+      const adj = halfedges[edg];
+      if (adj === -1) {
+        return;
+      }
+
+      flips.delete(adj);
+      if (!this.isDelaunay(edg)) {
+        this.flipDiagonal(edg);
+        flipped++;
+      }
+    };
     // 全部の辺を調べるのは、掃除が済んでいない網の 1 周目だけ。済んだ網と、2 周目以降は印のある辺だけでよい。
     // deep でない呼び出しは、従来どおり全部の辺を 1 周調べる
     let all = !(deep && this.cleaned);
     do {
       flipped = 0;
-      for (let edg = 0; edg < len; edg++) {
-        if (consd.has(edg) || (!all && !flips.has(edg))) {
-          continue;
+      if (all) {
+        for (let edg = 0; edg < len; edg++) {
+          check(edg);
         }
-        flips.delete(edg);
-
-        const adj = halfedges[edg];
-        if (adj === -1) {
-          continue;
-        }
-
-        flips.delete(adj);
-        if (!this.isDelaunay(edg)) {
-          this.flipDiagonal(edg);
-          flipped++;
+      } else {
+        // 印のある辺だけを、番号の小さい順に引く。全部の辺（三角形の数の 3 倍）をたどると、制約を 1 本張るたびに
+        // 辺の数だけの手間が掛かる。調べる間に付いた印は、番号が先なら同じ周で、手前なら次の周で調べる
+        // （全部の辺を番号順にたどるときと同じ）
+        for (let edg = flips.next(0); edg !== -1 && edg < len; edg = flips.next(edg + 1)) {
+          check(edg);
         }
       }
       all = false;

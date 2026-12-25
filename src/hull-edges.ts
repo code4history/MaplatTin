@@ -11,12 +11,14 @@ import type { Edge } from "@maplat/transform";
  * （その点は凸包の内側の点で、辺は隣り合う凸包の頂点どうしになる）。
  */
 export function convexHullEdges(coordinates: readonly Position[]): Edge[] {
-  const seen = new Set<string>();
+  // 同じ座標の点を除く（座標を文字列にせず、数のまま引く）
+  const seen = new Map<number, Set<number>>();
   const items: { i: number; x: number; y: number }[] = [];
   coordinates.forEach(([x, y], i) => {
-    const key = `${x}:${y}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    let ys = seen.get(x);
+    if (!ys) seen.set(x, (ys = new Set()));
+    if (ys.has(y)) return;
+    ys.add(y);
     items.push({ i, x, y });
   });
   if (items.length < 3) return [];
@@ -45,9 +47,18 @@ export function convexHullEdges(coordinates: readonly Position[]): Edge[] {
     const dx = q.x - p.x;
     const dy = q.y - p.y;
     const length2 = dx * dx + dy * dy;
-    // 辺 p-q の上にある点を、p からの距離の順に並べる
+    // 辺 p-q の上にある点を、p からの距離の順に並べる。辺の上（p と q の間）の点は、p と q の外接矩形の中に
+    // ある。全部の点に正確な向きの判定を掛けず（辺の数 × 点の数）、矩形の外の点を先に除く
+    const loX = Math.min(p.x, q.x);
+    const hiX = Math.max(p.x, q.x);
+    const loY = Math.min(p.y, q.y);
+    const hiY = Math.max(p.y, q.y);
     const between = items
-      .filter((r) => r !== p && r !== q && turn(p, q, r) === 0)
+      .filter(
+        (r) =>
+          r.x >= loX && r.x <= hiX && r.y >= loY && r.y <= hiY &&
+          r !== p && r !== q && turn(p, q, r) === 0,
+      )
       .map((r) => ({ r, t: ((r.x - p.x) * dx + (r.y - p.y) * dy) / length2 }))
       .filter(({ t }) => t > 0 && t < 1)
       .sort((a, b) => a.t - b.t)

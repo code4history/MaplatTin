@@ -1,6 +1,7 @@
 import { orient2d } from "robust-predicates";
 import type { Position } from "geojson";
 import type { Edge, Tins } from "@maplat/transform";
+import { forEachOverlapCandidate } from "./overlap-sweep.ts";
 
 type VertexId = number | string;
 
@@ -100,21 +101,12 @@ export function findHullCulprits(
     if (relevant(t) && (ratios[t] === 0 || ratios[t] !== majority)) bad.add(t);
   });
   // 内部の重なり（地理面の外接矩形の左端の順に走査する）
-  const order = items.map((_, t) => t).sort((s, t) => items[s].minx - items[t].minx);
-  for (let i = 0; i < order.length; i++) {
-    const a = items[order[i]];
-    if (a.sign === 0) continue;
-    for (let j = i + 1; j < order.length; j++) {
-      const b = items[order[j]];
-      if (b.minx >= a.maxx) break;
-      if (b.sign === 0 || b.miny >= a.maxy || a.miny >= b.maxy) continue;
-      if (!relevant(order[i]) && !relevant(order[j])) continue;
-      if (overlaps(a, b)) {
-        bad.add(order[i]);
-        bad.add(order[j]);
-      }
+  forEachOverlapCandidate(items, relevant, (s, t) => {
+    if (overlaps(items[s], items[t])) {
+      bad.add(s);
+      bad.add(t);
     }
-  }
+  });
   if (bad.size === 0) return [];
 
   const direct = hull.filter((edge) => (adjacent.get(hullKey(edge)) ?? []).some((t) => bad.has(t)));

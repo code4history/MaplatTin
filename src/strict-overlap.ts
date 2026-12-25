@@ -294,6 +294,40 @@ export function resolveOverlaps(
   pointIndices?: PointIndices,
   legacyTolerances?: boolean,
 ): boolean {
+  // 外した三角形は、入れ替えのたびに三角形の配列から除かず（1 回ごとに三角形の数だけの手間が掛かる）、
+  // 控えておいて、最後（例外のときも）に 1 回でまとめて除く。残る三角形の並びは、1 回ごとに除くのと同じになる
+  const removed = new Set<Tri>();
+  try {
+    return flipOverlaps(
+      tins,
+      searchIndex,
+      edges,
+      removed,
+      pointIndices,
+      legacyTolerances,
+    );
+  } finally {
+    if (removed.size > 0) {
+      for (const collection of [tins.forw, tins.bakw]) {
+        if (collection) {
+          collection.features = collection.features.filter((tri) => !removed.has(tri));
+        }
+      }
+    }
+  }
+}
+
+/**
+ * {@link resolveOverlaps} の本体。外した三角形は `removed` に足すだけで、`tins` の配列からは除かない。
+ */
+function flipOverlaps(
+  tins: TinsBD,
+  searchIndex: SearchIndex,
+  edges: ConstraintEdges,
+  removed: Set<Tri>,
+  pointIndices?: PointIndices,
+  legacyTolerances?: boolean,
+): boolean {
   const constraintEdgeKeys = buildConstraintEdgeKeys(edges, pointIndices);
   const processedKeys = new Set<string>();
   let repaired = false;
@@ -438,8 +472,11 @@ export function resolveOverlaps(
         continue;
       }
 
-      removeSearchIndex(searchIndex, trises[0], tins);
-      removeSearchIndex(searchIndex, trises[1], tins);
+      for (const tris of [trises[0], trises[1]]) {
+        removeSearchIndex(searchIndex, tris);
+        removed.add(tris.forw);
+        removed.add(tris.bakw);
+      }
 
       sharedBakw.forEach((shared) => {
         if (!shared) return;
