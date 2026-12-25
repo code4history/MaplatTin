@@ -1742,7 +1742,7 @@ export class Tin extends Transform {
     try {
       convexCalc = forwCoords.map((coord: Position) => ({
         forw: coord,
-        bakw: transformArr(point(coord), tinForw as Tins) as Position,
+        bakw: transformByFirstHit(point(coord), tinForw as Tins),
       }));
       convexCalc.forEach((item: { forw: Position; bakw: Position }) => {
         convexBuf[`${item.forw[0]}:${item.forw[1]}`] = item;
@@ -1759,7 +1759,7 @@ export class Tin extends Transform {
     try {
       convexCalc = bakwCoords.map((coord: Position) => ({
         bakw: coord,
-        forw: transformArr(point(coord), tinBakw as Tins) as Position,
+        forw: transformByFirstHit(point(coord), tinBakw as Tins),
       }));
       convexCalc.forEach((item: { forw: Position; bakw: Position }) => {
         convexBuf[`${item.forw[0]}:${item.forw[1]}`] = item;
@@ -1775,7 +1775,7 @@ export class Tin extends Transform {
     // 三角形が選ばれ、中心が片側へずれた（補助頂点の選び方も片側に詰まる）。
     const centCalc: { forw: Position; bakw: Position } = {
       forw: forCentroid.geometry!.coordinates,
-      bakw: transformArr(forCentroid, tinForw as Tins) as Position,
+      bakw: transformByFirstHit(forCentroid, tinForw as Tins),
     };
 
     const centroidPoint = createPoint(centCalc.forw, centCalc.bakw, "c");
@@ -2680,6 +2680,32 @@ export class Tin extends Transform {
   async updateTinAsync(): Promise<void> {
     this.updateTin();
   }
+}
+
+/**
+ * 索引の無い三角網 `tins` で、1 点を変換する。{@link transformArr}（`tins` だけを渡した呼び出し）と
+ * 同じ結果になる。
+ *
+ * `transformArr` は、点を含む最初の三角形を、全部の三角形に点の内外判定（`booleanPointInPolygon`）を
+ * 掛けて探す。凸包の頂点の数 × 三角形の数の判定になるので、ここでは、外接矩形の外にある三角形を先に除く
+ * （矩形の外の点は、三角形の内側にも辺の上にも無い。座標の比較は正確）。見つけた三角形は、並びの順で
+ * 最初に点を含む三角形で、`transformArr` が選ぶものと同じ。変換そのものは、その 1 枚だけを渡した
+ * `transformArr` に任せる。どの三角形にも含まれなければ、`transformArr` をそのまま呼ぶ（同じ例外になる）。
+ */
+function transformByFirstHit(pt: Feature<Point>, tins: Tins): Position {
+  const [x, y] = pt.geometry.coordinates;
+  const features = tins.features;
+  for (let i = 0; i < features.length; i++) {
+    const [a, b, c] = features[i].geometry!.coordinates[0];
+    if (x < a[0] && x < b[0] && x < c[0]) continue;
+    if (x > a[0] && x > b[0] && x > c[0]) continue;
+    if (y < a[1] && y < b[1] && y < c[1]) continue;
+    if (y > a[1] && y > b[1] && y > c[1]) continue;
+    if (booleanPointInPolygon(pt, features[i])) {
+      return transformArr(pt, featureCollection([features[i]]) as Tins);
+    }
+  }
+  return transformArr(pt, tins);
 }
 
 /**

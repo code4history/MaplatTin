@@ -73,6 +73,30 @@ abstract class BitSet {
   }
 
   /**
+   * The smallest number in the set that is >= `from`, or -1 if there is none.
+   * Cells with no bits set are skipped as a whole.
+   *
+   * @param from The number to start from. Must be >= 0.
+   */
+  next(from: number): number {
+    const width = this.width;
+    const bs = this.bs;
+    const len = bs.length;
+    let cell = Math.floor(from / width);
+    if (cell >= len) return -1;
+    const shift = from % width;
+    // Drop the bits below `from` in its own cell
+    let word = (bs[cell] >>> shift) << shift;
+    for (;;) {
+      // The lowest set bit: isolate it, then count the zeros above it
+      if (word !== 0) return cell * width + (31 - Math.clz32(word & -word));
+      cell++;
+      if (cell >= len) return -1;
+      word = bs[cell];
+    }
+  }
+
+  /**
    * Iterate over the numbers that are in the set.
    */
   forEach(fn: (idx: number) => void): this {

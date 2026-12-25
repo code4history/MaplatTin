@@ -49,12 +49,181 @@ export function findIntersectionsUpTo(
   limit: number,
 ): Feature<Point>[] {
   validateCoordinateValues(coords);
+  // strict の三角網は、ふつう交差が 1 つも無い。数え上げる前に、無いことだけを安く確かめる
+  if (hasNoIntersection(coords)) return [];
+  return enumerateIntersections(coords, limit);
+}
+
+/**
+ * 線分の交差点を、先の確認（{@link hasNoIntersection}）をせずに数え上げる（{@link findIntersectionsUpTo} の本体）
+ *
+ * 試験が、先の確認の答えを、この数え上げと直接比べるために公開している。座標が有限数であることは、
+ * 呼び出し側が確かめておく。
+ *
+ * @param coords - 線分群の座標配列（有限数であること）
+ * @param limit - 返す交差点の件数の上限（{@link findIntersectionsUpTo} と同じ）
+ * @returns 検出された交差点のFeature配列（同じ位置の重複なし・高々 limit 件）
+ */
+export function enumerateIntersections(
+  coords: Position[][],
+  limit: number,
+): Feature<Point>[] {
   const arcs = new ArcCollection(coords);
   const unique = arcs.findSegmentIntersections(limit);
 
   return unique.map((apoint) =>
     point([apoint.x, apoint.y])
   );
+}
+
+/**
+ * 先の確認が使うストライプ数の上限。これを超える（非有限数を含む）ときは、先の確認をせずに数え上げへ進む
+ * （数え上げが、今までどおりの時間・例外で扱う）。
+ */
+const MAX_PRECHECK_STRIPES = 1 << 24;
+
+/**
+ * 線分どうしの交差（{@link segmentIntersection} が null でない組）が 1 つも無いかを、先に確かめる
+ *
+ * 三角網の三角形の輪を 1 つずつ渡すと、内側の辺は、隣り合う 2 つの三角形から 1 回ずつ、同じ線分として
+ * 2 回入る。数え上げ（{@link enumerateIntersections}）は、その全部の組を調べる（同じ交差を 4 回調べる）。
+ * ここでは、端点の座標が同じ線分を 1 本にまとめてから調べる。調べる組には、数え上げが調べる組が必ず入る
+ * （x の範囲と y の範囲が、端を含めて重なる組の全部）。同じ輪の隣り合う線分を飛ばす省略はしない。
+ *
+ * true を返すのは、数え上げが必ず空を返すときだけ。1 つでも交差を見つけたら（あるかもしれないときも）
+ * false を返す。そのときは数え上げをそのまま走らせるので、返す一覧は数え上げが作ったものだけになる。
+ * - 判定の核は {@link segmentIntersection} の 1 つで、数え上げと同じ関数を使う。許容差や端点の扱いは、
+ *   ここでは持たない。
+ * - {@link segmentIntersection} が null かどうかは、2 本の線分の順番と向きに依らない（行列式は、入れ替えると
+ *   符号だけが正確に変わる。残りは 4 点の集まりだけで決まる）。同じ線分を 1 本にまとめても答えは変わらない。
+ *
+ * @param coords - 線分群の座標配列（有限数であること）
+ * @returns 交差が 1 つも無いと分かったら true
+ */
+export function hasNoIntersection(coords: Position[][]): boolean {
+  // 座標が同じ点には同じ番号を振り、番号の組が同じ線分を 1 本にまとめる（左の端点を先にして持つ）
+  const vertexIds = new Map<number, Map<number, number>>();
+  const vx: number[] = [];
+  const vy: number[] = [];
+  const idOf = (x: number, y: number): number => {
+    let byY = vertexIds.get(x);
+    if (!byY) vertexIds.set(x, (byY = new Map()));
+    let id = byY.get(y);
+    if (id === undefined) {
+      id = vx.length;
+      byY.set(y, id);
+      vx.push(x);
+      vy.push(y);
+    }
+    return id;
+  };
+  let total = 0;
+  for (const points of coords) total += points ? points.length : 0;
+  const idBase = total + 1;
+  const seen = new Set<number>();
+  const left: number[] = [];
+  const right: number[] = [];
+  for (const points of coords) {
+    const n = points ? points.length : 0;
+    if (n < 2) continue;
+    let prev = idOf(points[0][0], points[0][1]);
+    for (let j = 1; j < n; j++) {
+      const next = idOf(points[j][0], points[j][1]);
+      const key = prev < next ? prev * idBase + next : next * idBase + prev;
+      if (!seen.has(key)) {
+        seen.add(key);
+        if (vx[prev] > vx[next]) {
+          left.push(next);
+          right.push(prev);
+        } else {
+          left.push(prev);
+          right.push(next);
+        }
+      }
+      prev = next;
+    }
+  }
+  const count = left.length;
+  if (count < 2) return true;
+
+  const x1 = new Float64Array(count);
+  const y1 = new Float64Array(count);
+  const x2 = new Float64Array(count);
+  const y2 = new Float64Array(count);
+  const ylo = new Float64Array(count);
+  const yhi = new Float64Array(count);
+  let ymin = Infinity;
+  let ymax = -Infinity;
+  let dySum = 0;
+  for (let s = 0; s < count; s++) {
+    x1[s] = vx[left[s]];
+    y1[s] = vy[left[s]];
+    x2[s] = vx[right[s]];
+    y2[s] = vy[right[s]];
+    ylo[s] = Math.min(y1[s], y2[s]);
+    yhi[s] = Math.max(y1[s], y2[s]);
+    if (ylo[s] < ymin) ymin = ylo[s];
+    if (yhi[s] > ymax) ymax = yhi[s];
+    dySum += yhi[s] - ylo[s];
+  }
+
+  // 数え上げと同じ目安でストライプ（y の向きの帯）に分ける。線分は、y の範囲に掛かる全部のストライプに入れる。
+  // y の範囲が重なる 2 本は、必ず同じストライプに入る
+  const yrange = ymax - ymin;
+  const stripeCount = stripeCountOf(yrange, dySum / count);
+  if (!(stripeCount <= MAX_PRECHECK_STRIPES)) return false;
+  const stripes = Math.min(stripeCount, count);
+  const stripeId = stripeIdOf(stripes, ymin, yrange);
+  const first = new Int32Array(count);
+  const last = new Int32Array(count);
+  const sizes = new Uint32Array(stripes);
+  for (let s = 0; s < count; s++) {
+    first[s] = stripeId(ylo[s]);
+    last[s] = stripeId(yhi[s]);
+    for (let k = first[s]; k <= last[s]; k++) sizes[k]++;
+  }
+  const starts = new Uint32Array(stripes + 1);
+  for (let k = 0; k < stripes; k++) starts[k + 1] = starts[k] + sizes[k];
+  // 左の端点の x の順に並べてから配るので、ストライプの中も、その順になる
+  const order = new Uint32Array(count);
+  for (let s = 0; s < count; s++) order[s] = s;
+  order.sort((p, q) => x1[p] - x1[q]);
+  const members = new Uint32Array(starts[stripes]);
+  const fill = starts.slice(0, stripes);
+  for (let o = 0; o < count; o++) {
+    const s = order[o];
+    for (let k = first[s]; k <= last[s]; k++) members[fill[k]++] = s;
+  }
+
+  for (let k = 0; k < stripes; k++) {
+    const end = starts[k + 1];
+    for (let i = starts[k]; i < end; i++) {
+      const s = members[i];
+      const sx2 = x2[s];
+      const slo = ylo[s];
+      const shi = yhi[s];
+      for (let j = i + 1; j < end; j++) {
+        const t = members[j];
+        if (sx2 < x1[t]) break; // x の範囲が離れた（これより後ろも離れている）
+        if (shi < ylo[t] || yhi[t] < slo) continue; // y の範囲が離れている
+        if (
+          segmentIntersection(
+            x1[s],
+            y1[s],
+            x2[s],
+            y2[s],
+            x1[t],
+            y1[t],
+            x2[t],
+            y2[t],
+          )
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
 }
 
 /**
@@ -288,13 +457,10 @@ class ArcCollection {
    * 線分の平均長さに基づいて最適な分割数を決定
    */
   calcSegmentIntersectionStripeCount() {
-    const yrange = this.getBounds().height(),
-      segLen = this.getAvgSegment2()[1];
-    let count = 1;
-    if (segLen > 0 && yrange > 0) {
-      count = Math.ceil(yrange / segLen / 20);
-    }
-    return count || 1;
+    return stripeCountOf(
+      this.getBounds().height(),
+      this.getAvgSegment2()[1],
+    );
   }
 
   /**
@@ -310,9 +476,7 @@ class ArcCollection {
       yrange = (bounds.ymax || 0) - ymin,
       stripeCount = this.calcSegmentIntersectionStripeCount(),
       stripeSizes = new Uint32Array(stripeCount),
-      stripeId = stripeCount > 1
-        ? (y: number) => Math.floor(((stripeCount - 1) * (y - ymin)) / yrange)
-        : () => 0;
+      stripeId = stripeIdOf(stripeCount, ymin, yrange);
     // 線分が属するストライプを辿る走査は、高々 stripeCount 回で終わる。
     // 万一の迷走（非有限数に由来する NaN など）に備えて上限を設ける。
     const maxStripeSteps = stripeCount + 1;
@@ -406,6 +570,37 @@ class ArcCollection {
     }
     return Array.from(unique.values());
   }
+}
+
+/**
+ * ストライプ数の目安。y の全体の幅を、線分の y の長さの平均の 20 倍で割る
+ *
+ * @param yrange - 線分全体の y の幅
+ * @param avgDy - 線分の y の長さの平均
+ */
+function stripeCountOf(yrange: number, avgDy: number): number {
+  let count = 1;
+  if (avgDy > 0 && yrange > 0) {
+    count = Math.ceil(yrange / avgDy / 20);
+  }
+  return count || 1;
+}
+
+/**
+ * y からストライプの番号（0 〜 stripeCount - 1）を引く関数を返す
+ *
+ * @param stripeCount - ストライプ数
+ * @param ymin - 線分全体の y の最小
+ * @param yrange - 線分全体の y の幅
+ */
+function stripeIdOf(
+  stripeCount: number,
+  ymin: number,
+  yrange: number,
+): (y: number) => number {
+  return stripeCount > 1
+    ? (y: number) => Math.floor(((stripeCount - 1) * (y - ymin)) / yrange)
+    : () => 0;
 }
 
 function error(...args: unknown[]) {
@@ -611,6 +806,15 @@ function segmentIntersection(
   dx: number,
   dy: number,
 ) {
+  // 端点を共有する 2 本は、平行（行列式が 0）でなければ、その端点で接するだけで交差ではない。
+  // 以降の手順でも必ず null になる（交点は求まり、端点で接する組として捨てられる）ので、
+  // 交点を計算せずに返す。三角網は、頂点ごとに、端点を共有する線分が何本もある
+  if (
+    endpointHit(ax, ay, bx, by, cx, cy, dx, dy) &&
+    determinant2D(bx - ax, by - ay, dx - cx, dy - cy) !== 0
+  ) {
+    return null;
+  }
   const hit = segmentHit(ax, ay, bx, by, cx, cy, dx, dy);
   let p = null;
   if (hit) {
