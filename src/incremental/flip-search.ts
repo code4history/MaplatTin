@@ -10,15 +10,20 @@
  * その長さと、同じ減り方の候補の選び方を変えて、もとの網からやり直す。
  *
  * 決めごと:
- * - 判定に使うのは、三角形の向きの符号（厳密な述語）と、つぶれの判定（strict の最終判定と同じ関数）だけ。
- *   座標の値そのものは比べないので、座標を平行移動・拡大しても、向きの符号とつぶれの判定が変わらない限り、
- *   同じ結果になる。同じ減り方の候補からは、辺の両端の頂点の id と、何回目の反転・やり直しかだけで決まる番号
- *   （{@link tieOrder}）が小さいものを選ぶ（もとの網の三角形の並びの順に依らない。毎回同じ辺へ寄らないよう、
- *   回ごとに並びが変わる）。乱数も時計も使わないので、同じ網からは同じ結果になる。
+ * - 探索（strict に届くまで）の判定に使うのは、三角形の向きの符号（厳密な述語）と、つぶれの判定（strict の
+ *   最終判定と同じ関数）だけ。座標の値そのものは比べないので、座標を平行移動・拡大しても、向きの符号と
+ *   つぶれの判定が変わらない限り、同じ結果になる。同じ減り方の候補からは、辺の両端の頂点の id と、何回目の
+ *   反転・やり直しかだけで決まる番号（{@link tieOrder}）が小さいものを選ぶ（もとの網の三角形の並びの順に
+ *   依らない。毎回同じ辺へ寄らないよう、回ごとに並びが変わる）。乱数も時計も使わないので、同じ網からは
+ *   同じ結果になる。
  * - 手間の上限は、反転の回数（{@link FLIP_SEARCH_STEPS} × {@link FLIP_SEARCH_TENURES} の数）と、調べた反転の
  *   候補の数（{@link FLIP_SEARCH_WORK}）で決める。時計で打ち切ると、機械の速さで結果が変わるため。
  * - 網の外周の辺（補助頂点の輪）・必須エッジは反転しない。補助頂点だけの三角形・同じ必須エッジの点だけの
  *   三角形を、増やさない。
+ * - 届いたら、続けて、細い三角形を減らす反転だけを行う（{@link smoothThinTriangles}）。探索が作った三角形の
+ *   周りの辺だけを対象にし、反転した後の 2 枚も合格のまま、2 枚の最小の角（両面）が大きくなる反転だけを採る。
+ *   strict は崩れず、探索で届いた網の、細い三角形が減る。この段の判定は、角の sin の大小（四則と平方根だけ。
+ *   `Math.asin` などは使わず、どの環境でも同じ値になる）を比べる。
  * - 網は変えない。届いたら、新しい三角形の並びを返す。
  */
 import type { Position } from "geojson";
@@ -54,6 +59,14 @@ export const FLIP_SEARCH_MAX_BAD = 32;
  */
 export const FLIP_SEARCH_WORK = 150000;
 
+/** 細い三角形を減らす段の、反転の回数の上限（時計は見ない）。 */
+export const FLIP_SMOOTH_STEPS = 1000;
+/**
+ * 細い三角形を減らす段で、反転の前後の最小の角（sin）を比べるときの、相対の余裕。この割合より大きくならない
+ * 反転は採らない（丸めの差で、同じ辺を往復しないため）。
+ */
+export const FLIP_SMOOTH_MARGIN = 1e-7;
+
 const sign2 = (p: Position, q: Position, r: Position): number =>
   Math.sign(orient2d(p[0], p[1], q[0], q[1], r[0], r[1]));
 
@@ -76,6 +89,128 @@ function tieOrder(a: number, b: number, step: number, round: number): number {
   return h >>> 0;
 }
 
+/** 三角形の頂点の id の組（並びに依らない鍵）。 */
+function tripleKey(t: Triangle): string {
+  const [a, b, c] = [...t].sort((x, y) => x - y);
+  return `${a},${b},${c}`;
+}
+
+/**
+ * 三角形（片方の面）の、いちばん小さい角の sin。頂点ごとに |外積| / √(2 辺の長さの 2 乗の積) を求める
+ * （四則と平方根だけ）。辺の長さが 0 のときは 0（細い三角形として扱う）。
+ */
+function minSine(p: Position, q: Position, r: Position): number {
+  const at = (o: Position, u: Position, w: Position): number => {
+    const ux = u[0] - o[0];
+    const uy = u[1] - o[1];
+    const wx = w[0] - o[0];
+    const wy = w[1] - o[1];
+    const square = (ux * ux + uy * uy) * (wx * wx + wy * wy);
+    return square > 0 ? Math.abs(ux * wy - uy * wx) / Math.sqrt(square) : 0;
+  };
+  return Math.min(at(p, q, r), at(q, r, p), at(r, p, q));
+}
+
+/** 細い三角形を減らす段が使う、探索の網の表（{@link searchStrictFlips} の 1 回の探索のもの）。 */
+interface SmoothContext {
+  triangles: Map<number, Triangle>;
+  byEdge: Map<number, number[]>;
+  byVertex: Map<number, Set<number>>;
+  /** 三角形を足し、その番号を返す */
+  add: (t: Triangle) => number;
+  remove: (id: number) => void;
+  good: (t: Triangle) => boolean;
+  forbidden: (t: Triangle) => boolean;
+  vertexAt: (id: number) => { forw: Position; bakw: Position };
+  required: (edgeKey: number) => boolean;
+  /** 探索の前の網の三角形（{@link tripleKey}） */
+  original: ReadonlySet<string>;
+}
+
+/**
+ * 探索が strict な網に届いた後、細い三角形を減らす反転だけを続ける。
+ *
+ * 対象は、探索が作った三角形（探索の前の網に無い三角形）を片方に持つ辺。もとからの三角形の間の辺は触らない。
+ * 反転は、反転した後の 2 枚が合格（{@link searchStrictFlips} と同じ判定）で、禁止制約の三角形でなく、新しい
+ * 対角線がまだ網に無く、2 枚の「最小の角の sin（両面を通した最小）」が、反転の前より {@link FLIP_SMOOTH_MARGIN}
+ * を超えて大きくなるときだけ採る。外周の辺・必須エッジは反転しない。いちばん小さい所（反転の前の最小の sin が
+ * 小さい辺）から直し、同じなら辺の鍵が小さい方を採るので、三角形の並びに依らない。
+ *
+ * 採る反転のたびに、2 枚の最小の sin が大きくなる（並べた列が辞書順で大きくなる）ので、必ず終わる。
+ * 念のため、回数は {@link FLIP_SMOOTH_STEPS} までにする。
+ *
+ * 評価は辺ごとに控え、反転で変わる辺（反転した 4 頂点を持つ三角形の辺）だけ、評価し直す。
+ *
+ * @returns 反転の回数
+ */
+function smoothThinTriangles(ctx: SmoothContext): number {
+  const { triangles, byEdge, byVertex, vertexAt } = ctx;
+  const sine = (t: Triangle): number => {
+    const [p, q, r] = t.map(vertexAt);
+    return Math.min(minSine(p.forw, q.forw, r.forw), minSine(p.bakw, q.bakw, r.bakw));
+  };
+  /** 探索の前の網に無い三角形の番号 */
+  const fresh = new Set<number>();
+  for (const [id, t] of triangles) if (!ctx.original.has(tripleKey(t))) fresh.add(id);
+
+  interface Candidate {
+    key: number;
+    first: number;
+    second: number;
+    /** 反転の前の、2 枚の最小の sin */
+    now: number;
+    after: [Triangle, Triangle];
+  }
+  /** 辺 → 採れる反転（採れない辺は持たない） */
+  const candidates = new Map<number, Candidate>();
+  const evaluate = (id: number, k: number): void => {
+    const t = triangles.get(id)!;
+    const a = t[k];
+    const b = t[(k + 1) % 3];
+    const p = t[(k + 2) % 3];
+    const key = edgeKey(a, b);
+    candidates.delete(key);
+    const pair = byEdge.get(key)!;
+    if (pair.length !== 2 || ctx.required(key)) return;
+    const other = pair[0] === id ? pair[1] : pair[0];
+    if (!fresh.has(id) && !fresh.has(other)) return;
+    const old = triangles.get(other)!;
+    const q = old.find((w) => w !== a && w !== b)!;
+    if (byEdge.has(edgeKey(p, q))) return;
+    const after: [Triangle, Triangle] = [
+      [a, q, p],
+      [q, b, p]
+    ];
+    if (ctx.forbidden(after[0]) || ctx.forbidden(after[1]) || !ctx.good(after[0]) || !ctx.good(after[1])) return;
+    const now = Math.min(sine(t), sine(old));
+    if (!(Math.min(sine(after[0]), sine(after[1])) > now * (1 + FLIP_SMOOTH_MARGIN))) return;
+    candidates.set(key, { key, first: id, second: other, now, after });
+  };
+  for (const id of fresh) for (let k = 0; k < 3; k++) evaluate(id, k);
+
+  let flips = 0;
+  for (; flips < FLIP_SMOOTH_STEPS; flips++) {
+    let pick: Candidate | undefined;
+    for (const candidate of candidates.values()) {
+      if (!pick || candidate.now < pick.now || (candidate.now === pick.now && candidate.key < pick.key)) pick = candidate;
+    }
+    if (!pick) break;
+    const [a, b] = triangles.get(pick.first)!.filter((v) => triangles.get(pick!.second)!.includes(v));
+    const corners = new Set<number>([...triangles.get(pick.first)!, ...triangles.get(pick.second)!]);
+    ctx.remove(pick.first);
+    ctx.remove(pick.second);
+    fresh.delete(pick.first);
+    fresh.delete(pick.second);
+    candidates.delete(edgeKey(a, b));
+    for (const t of pick.after) fresh.add(ctx.add(t));
+    // 反転で変わるのは、4 頂点を持つ三角形の辺の評価だけ（相手の三角形・新しい対角線の有無は、その辺にしか響かない）
+    const touched = new Set<number>();
+    for (const v of corners) for (const id of byVertex.get(v)!) touched.add(id);
+    for (const id of touched) for (let k = 0; k < 3; k++) evaluate(id, k);
+  }
+  return flips;
+}
+
 export interface FlipSearchResult {
   /** 新しい三角形の並び（頂点の id。紙の面での向きは、網の `forwSign`） */
   triangles: Triangle[];
@@ -83,6 +218,8 @@ export interface FlipSearchResult {
   flips: number;
   /** 何回目のやり直しで届いたか（0 から） */
   round: number;
+  /** 届いた後に、細い三角形を減らすために行った反転の回数 */
+  smoothed: number;
 }
 
 /**
@@ -142,11 +279,13 @@ function consistentTriangles(mesh: IncrementalMesh): Triangle[] | undefined {
  * ないこと。外周（補助頂点の輪）は変えないので、外周が両面で単純な網なら、届いた網は両面で重なりが無い。
  *
  * @param collapsed 三角形（片方の面の 3 点）がつぶれているか（strict の最終判定と同じ関数を渡す）
+ * @param smooth 届いた後に、細い三角形を減らす反転を続けるか（既定は true。false は、探索だけの結果との比べに使う）
  * @returns 届かなければ undefined
  */
 export function searchStrictFlips(
   mesh: IncrementalMesh,
-  collapsed: (triangle: [number, number][]) => boolean
+  collapsed: (triangle: [number, number][]) => boolean,
+  smooth = true
 ): FlipSearchResult | undefined {
   if (!mesh.boundarySimple) return undefined;
   const initial = consistentTriangles(mesh);
@@ -193,7 +332,7 @@ export function searchStrictFlips(
     const byVertex = new Map<number, Set<number>>();
     const bad = new Set<number>();
     let nextId = 0;
-    const add = (t: Triangle): void => {
+    const add = (t: Triangle): number => {
       const id = nextId++;
       triangles.set(id, t);
       for (let k = 0; k < 3; k++) {
@@ -206,6 +345,7 @@ export function searchStrictFlips(
         set.add(id);
       }
       if (!good(t)) bad.add(id);
+      return id;
     };
     const remove = (id: number): void => {
       const t = triangles.get(id)!;
@@ -283,7 +423,21 @@ export function searchStrictFlips(
       tabu.set(pick.key, step + tenure);
       if (bad.size < best) best = bad.size;
     }
-    if (bad.size === 0) return { triangles: [...triangles.values()], flips, round };
+    if (bad.size === 0) {
+      const smoothed = !smooth ? 0 : smoothThinTriangles({
+        triangles,
+        byEdge,
+        byVertex,
+        add,
+        remove,
+        good,
+        forbidden,
+        vertexAt,
+        required: (key) => ((mesh.edgeFlags.get(key) ?? 0) & EDGE_REQUIRED) !== 0,
+        original: new Set(initial.map(tripleKey))
+      });
+      return { triangles: [...triangles.values()], flips, round, smoothed };
+    }
   }
   return undefined;
 }
