@@ -87,6 +87,8 @@ The `Tin` needs extra control points (`b0`–`b3` for the four bbox corners; V3 
 
 The outcome is a set of synthetic points that safely enclose all transformed geometry while roughly preserving local rotation and aspect.
 
+**Trigonometry (#147).** The position and angle of the auxiliary vertices use the functions in `src/trig.ts` instead of `Math.sin`, `Math.cos` and `Math.atan2`. The `Math` functions can differ in the last bit between CPUs, which made compiled data built from the same GCPs depend on the machine. `src/trig.ts` uses arithmetic only and gives the same value on every CPU (the value of `Math` in Node.js on x86).
+
 ## Weight Buffer (Removed)
 
 Removed in 2.00704: in-triangle interpolation is now pure affine.

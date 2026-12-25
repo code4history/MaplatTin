@@ -7,6 +7,7 @@ import { buildConstrainedTin, type ConstrainedTinReuse } from "./constrained-tin
 import { convexHullEdges, hullEdgeKey } from "./hull-edges.ts";
 import type { VertexPosition } from "./types/tin.ts";
 import { counterPoint, createPoint } from "./vertexutils.ts";
+import { atan2 } from "./trig.ts";
 
 export const MARGINS = [0.1, 0.15, 0.225, 0.34, 0.5] as const;
 
@@ -110,7 +111,7 @@ export function isStarShaped(
 ): boolean {
   if (points.some(([x, y]) => x === center[0] && y === center[1])) return false;
   const angles = points.map(([x, y]) =>
-    Math.atan2(y - center[1], x - center[0])
+    atan2(y - center[1], x - center[0])
   );
   const turn = 2 * Math.PI;
   let total = 0;

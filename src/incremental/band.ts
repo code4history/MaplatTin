@@ -11,6 +11,7 @@ import { orient2d } from "robust-predicates";
 import { ringBinOf } from "../boundary-vertices.ts";
 import { convexHullEdges } from "../hull-edges.ts";
 import type { MeshModel } from "./model.ts";
+import { atan2 } from "../trig.ts";
 
 /** C7: 内側の点の算術平均が、帯を作ったときから、外接矩形の対角線のこの割合を超えて動いたら、帯を作り直す。 */
 export const CENTROID_DRIFT_LIMIT = 0.005;
@@ -39,7 +40,7 @@ export interface BandTotals {
 
 const angleDeg = (position: Position, center: Position): number => {
   const deg =
-    Math.atan2(position[0] - center[0], position[1] - center[1]) *
+    atan2(position[0] - center[0], position[1] - center[1]) *
     (180 / Math.PI);
   return deg < 0 ? deg + 360 : deg;
 };

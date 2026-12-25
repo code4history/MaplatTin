@@ -22,6 +22,7 @@ import {
   type EdgeId,
   type PointId
 } from "./mesh.ts";
+import { atan2 } from "../trig.ts";
 
 /** {@link needlePairs} で、2 頂点を「同じ位置」とみなす、三角形の辺の長さに対する距離の割合。 */
 const NEEDLE_RATIO = 1e-6;
@@ -293,7 +294,7 @@ export class MeshModel {
     return (["forw", "bakw"] as const).map((plane) =>
       this.ring.map((vertex) => {
         const coord = this.mesh.vertices.get(vertex)![plane];
-        return Math.atan2(
+        return atan2(
           coord[0] - centroid[plane][0],
           coord[1] - centroid[plane][1]
         );
