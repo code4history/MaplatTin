@@ -2,6 +2,7 @@ import { lineString, lineIntersect } from "@turf/turf";
 import type { Position } from "geojson";
 import { orient2d } from "robust-predicates";
 import type { VertexPosition } from "./types/tin.ts";
+import { atan2, cos, sin } from "./trig.ts";
 
 interface ConvexEntry {
   forw: Position;
@@ -121,18 +122,18 @@ function reduceSamples(samples: SamplePair[]): [number, number] {
     if (bakwNorm === 0) return;
 
     const ratio = forwNorm / bakwNorm;
-    const theta = Math.atan2(forw[0], forw[1]) - Math.atan2(bakw[0], bakw[1]);
+    const theta = atan2(forw[0], forw[1]) - atan2(bakw[0], bakw[1]);
 
     minRatio = Math.min(minRatio, ratio);
-    sumCos += Math.cos(theta);
-    sumSin += Math.sin(theta);
+    sumCos += cos(theta);
+    sumSin += sin(theta);
   });
 
   if (!isFinite(minRatio)) {
     return [1, 0];
   }
 
-  return [minRatio, Math.atan2(sumSin, sumCos)];
+  return [minRatio, atan2(sumSin, sumCos)];
 }
 
 /**
@@ -188,7 +189,7 @@ function fitSimilarity(samples: SamplePair[]): [number, number] | undefined {
   if (!(bakwNorm > 0 && forwNorm > 0)) return undefined;
   const agreement = Math.hypot(re, im) / Math.sqrt(forwNorm * bakwNorm);
   if (!(agreement >= FAN_FIT_MIN_AGREEMENT)) return undefined;
-  return [Math.hypot(re, im) / bakwNorm, Math.atan2(im, re)];
+  return [Math.hypot(re, im) / bakwNorm, atan2(im, re)];
 }
 
 function reduceSamplesFar(samples: SamplePair[]): [number, number] {
@@ -254,10 +255,10 @@ function computeVertexBakwFromRatio(
   ];
   const forDistance = Math.sqrt(forDelta[0] ** 2 + forDelta[1] ** 2);
   const bakDistance = forDistance / ratio[0];
-  const bakTheta = Math.atan2(forDelta[0], forDelta[1]) - ratio[1];
+  const bakTheta = atan2(forDelta[0], forDelta[1]) - ratio[1];
   return [
-    centroid.bakw[0] + bakDistance * Math.sin(bakTheta),
-    centroid.bakw[1] - bakDistance * Math.cos(bakTheta),
+    centroid.bakw[0] + bakDistance * sin(bakTheta),
+    centroid.bakw[1] - bakDistance * cos(bakTheta),
   ];
 }
 
@@ -326,7 +327,7 @@ export function ringBinOf(forw: Position, centroidForw: Position): number {
 
 /** Convert a forw position to [0, 360) degrees using the atan2(Δx, Δy) convention. */
 function toAngleDeg360(pos: Position, centroid: Position): number {
-  const rawRad = Math.atan2(pos[0] - centroid[0], pos[1] - centroid[1]);
+  const rawRad = atan2(pos[0] - centroid[0], pos[1] - centroid[1]);
   const deg = rawRad * (180 / Math.PI);
   return deg < 0 ? deg + 360 : deg;
 }
@@ -578,8 +579,8 @@ function calculateVerticesCore(
 
   // Sort corners CCW by forw angle (atan2(Δx, Δy) convention)
   cornerVertices.sort((a, b) =>
-    Math.atan2(a.forw[0] - centroid.forw[0], a.forw[1] - centroid.forw[1]) -
-    Math.atan2(b.forw[0] - centroid.forw[0], b.forw[1] - centroid.forw[1])
+    atan2(a.forw[0] - centroid.forw[0], a.forw[1] - centroid.forw[1]) -
+    atan2(b.forw[0] - centroid.forw[0], b.forw[1] - centroid.forw[1])
   );
 
   // Expand corners to enclose all GCPs + edge nodes in bakw space
@@ -604,10 +605,10 @@ function calculateVerticesCore(
   // polygon is a refinement of (not larger than) the 4-corner polygon.
   const N = 4; // always 4 corners
   const cornerForwAngles = cornerVertices.map((cv) =>
-    Math.atan2(cv.forw[0] - centroid.forw[0], cv.forw[1] - centroid.forw[1])
+    atan2(cv.forw[0] - centroid.forw[0], cv.forw[1] - centroid.forw[1])
   );
   const cornerBakwThetas = cornerVertices.map((cv) =>
-    Math.atan2(
+    atan2(
       cv.bakw[0] - centroid.bakw[0],
       -(cv.bakw[1] - centroid.bakw[1]),
     )
@@ -690,8 +691,8 @@ function calculateVerticesCore(
     if (!forwEdge) {
       const binCenterRad = ((binStart + 5) % 360) * (Math.PI / 180);
       const fallbackDir: Position = [
-        centroid.forw[0] + Math.sin(binCenterRad),
-        centroid.forw[1] + Math.cos(binCenterRad),
+        centroid.forw[0] + sin(binCenterRad),
+        centroid.forw[1] + cos(binCenterRad),
       ];
       forwEdge = findRayBboxIntersection(centroid.forw, fallbackDir, minx, maxx, miny, maxy);
     }
@@ -714,11 +715,11 @@ function calculateVerticesCore(
     }
 
     const forDelta = [forwEdge[0] - centroid.forw[0], forwEdge[1] - centroid.forw[1]];
-    const forwAngle = Math.atan2(forDelta[0], forDelta[1]);
+    const forwAngle = atan2(forDelta[0], forDelta[1]);
     const bakwTheta = interpolateBakwAngle(forwAngle);
     const bakwDirPt: Position = [
-      centroid.bakw[0] + Math.sin(bakwTheta),
-      centroid.bakw[1] - Math.cos(bakwTheta),
+      centroid.bakw[0] + sin(bakwTheta),
+      centroid.bakw[1] - cos(bakwTheta),
     ];
     const bakwEdge = findRayQuadIntersection(centroid.bakw, bakwDirPt, cornerVertices);
 
@@ -730,8 +731,8 @@ function calculateVerticesCore(
   // ── Phase 4: Combine, sort, final adjust ──────────────────────────────────
   const allVertices: VertexPosition[] = [...cornerVertices, ...edgeVertices];
   allVertices.sort((a, b) =>
-    Math.atan2(a.forw[0] - centroid.forw[0], a.forw[1] - centroid.forw[1]) -
-    Math.atan2(b.forw[0] - centroid.forw[0], b.forw[1] - centroid.forw[1])
+    atan2(a.forw[0] - centroid.forw[0], a.forw[1] - centroid.forw[1]) -
+    atan2(b.forw[0] - centroid.forw[0], b.forw[1] - centroid.forw[1])
   );
 
   // Final expansion: ensure the full polygon encloses all GCPs + edge nodes

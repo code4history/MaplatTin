@@ -44,6 +44,19 @@ const cjsCompatWrapper = () => ({
   }
 });
 
+/** src/trig.ts の元になった fdlibm の許諾の表示。minify で消えるので、配布物の先頭に付け直す（残すことが許諾の条件） */
+const licenseBanner = () => ({
+  name: "license-banner",
+  enforce: "post" as const,
+  generateBundle(_options: unknown, bundle: Record<string, { type: string; code?: string; moduleIds?: string[] }>) {
+    const notice = readFileSync(resolve(__dirname, "src/trig.ts"), "utf-8").match(/^\/\*![\s\S]*?\*\//)?.[0];
+    if (!notice) throw new Error("src/trig.ts の先頭に、許諾の表示がありません");
+    for (const chunk of Object.values(bundle)) {
+      if (chunk.type === "chunk" && chunk.moduleIds?.some((id) => id.endsWith("/src/trig.ts"))) chunk.code = `${notice}\n${chunk.code}`;
+    }
+  }
+});
+
 const shouldExternalize = (id: string) => {
   if (id === "@maplat/transform") return true;
   if (id.startsWith("node:")) return true;
@@ -90,6 +103,7 @@ export default defineConfig({
   },
   plugins: [
     removeTsExtensions(),
+    licenseBanner(),
     dts({
       outDir: "dist",
       exclude: ["tests", "demo", "node_modules"],

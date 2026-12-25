@@ -1,6 +1,7 @@
 import { point, featureCollection, polygon } from "@turf/turf";
 import type { Feature, Point, Position } from "geojson";
 import type { Tins } from "@maplat/transform";
+import { atan2 } from "./trig.ts";
 
 /**
  * 座標と属性から点オブジェクトを生成する
@@ -53,7 +54,7 @@ function vertexCalc(
       const itemi = list[i];
       const itemj = list[j];
       const coord = itemi.geometry!.coordinates;
-      const radian = Math.atan2(
+      const radian = atan2(
         coord[0] - centCoord[0],
         coord[1] - centCoord[1],
       );
