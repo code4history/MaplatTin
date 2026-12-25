@@ -37,6 +37,13 @@ declare abstract class BitSet {
      */
     has(idx: number): boolean;
     /**
+     * The smallest number in the set that is >= `from`, or -1 if there is none.
+     * Cells with no bits set are skipped as a whole.
+     *
+     * @param from The number to start from. Must be >= 0.
+     */
+    next(from: number): number;
+    /**
      * Iterate over the numbers that are in the set.
      */
     forEach(fn: (idx: number) => void): this;
