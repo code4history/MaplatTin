@@ -282,7 +282,7 @@ for (const { vertices, forw, bakw, planes } of tin.collapsedTriangles) {
 
 ### strict に届かなかった入力での、辺の反転の探索（`strictFlipSearch`）
 
-V3 の `updateTin()` は、全部を組んでも交差が残って `strict` にならなかったとき（`strictMode: "strict"` の
+`updateTin()` は（V3・V2 とも）、全部を組んでも交差が残って `strict` にならなかったとき（`strictMode: "strict"` の
 `strict_error`・`"auto"` の `loose`）、最後に、辺の反転の探索を試します（MaplatTin #101）。
 
 今までの手順（重なりの解消・凸包の辺を外す・補完点・補助頂点の手当て）は、反転した後の 2 つの三角形が両方とも
@@ -301,7 +301,10 @@ V3 の `updateTin()` は、全部を組んでも交差が残って `strict` に�
   最大 0.7 秒ほどです。
 - 交差は無いが、つぶれた三角形が残って `strict` にならない入力（上の「つぶれた三角形の手当て」の節）には試しません。
 - `strictFlipSearch: false` を渡すと試しません（今までと同じ出力）。`incrementalRebuild: false`・`loose` 指定・
-  V2・world file 外周の指定では、どちらでも試しません。
+  world file 外周の指定では、どちらでも試しません。
+- V2（`useV2Algorithm: true`）でも同じ手順で試します。V2 の補助頂点は四隅だけで、探索はその輪の辺を反転しません。
+  V2 でもともと `strict` になる入力の出力は変わりません。座標系（CRS）を設定していない地図を V2 で組む
+  Maplat Editor に届く変更です。
 - 探索で `strict` にしたときは、`tin.rebuildDiagnostics.flipSearch` に `{ flips, round }`（反転の回数・何回目の
   やり直しで届いたか）が入ります。
 

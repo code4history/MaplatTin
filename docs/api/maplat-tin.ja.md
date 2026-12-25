@@ -48,7 +48,7 @@
 | `incremental` | `boolean` | `false` | `updateTin()` の後に、採用した網を取り込む。`applyEdits()` が内側の編集を局所に当てる |
 | `incrementalBand` | `boolean` | `false` | `applyEdits()` が、帯（補助頂点・重心）に触れる編集も局所に当てる。`refreshBand()` にも要る。world file 外周では、帯を差し替えても `centroid`・`verticesParams` は入らない。補助頂点の変化は `movedVertices`・`removedVertices` で見る |
 | `incrementalRebuild` | `boolean` | `true` | `updateTin()` の中の組み直しの繰り返しを、帯の差し替えに置き換える。`false` を渡すと、組み直しの繰り返しを今の手順のまま行う |
-| `strictFlipSearch` | `boolean` | `true` | V3 だけ。`updateTin()` が、全部を組んでも交差が残って `strict` にならなかった入力（`strict` 指定の `strict_error`・`auto` の `loose`）で、辺の反転の探索を試す（MaplatTin #101）。届けば `strict` になり、届かなければ今までの結果のまま。`strict` になる入力の出力は変えない。`false` を渡すと試さない。`incrementalRebuild: false`・`loose` 指定・V2・world file 外周の指定では、どちらでも試さない |
+| `strictFlipSearch` | `boolean` | `true` | `updateTin()` が、全部を組んでも交差が残って `strict` にならなかった入力（`strict` 指定の `strict_error`・`auto` の `loose`）で、辺の反転の探索を試す（MaplatTin #101）。届けば `strict` になり、届かなければ今までの結果のまま。`strict` になる入力の出力は変えない。`false` を渡すと試さない。`incrementalRebuild: false`・`loose` 指定・world file 外周の指定では、どちらでも試さない。V3・V2 のどちらにも効く |
 
 | メソッド・プロパティ | 説明 |
 | --- | --- |

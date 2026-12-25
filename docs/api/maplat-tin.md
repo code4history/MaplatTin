@@ -50,7 +50,7 @@ by default (pass `false` to turn it off).
 | `incremental` | `boolean` | `false` | Imports the adopted mesh after `updateTin()`; `applyEdits()` applies interior edits locally |
 | `incrementalBand` | `boolean` | `false` | `applyEdits()` also applies edits that touch the band (auxiliary vertices and centroid) locally. Also required by `refreshBand()`. On world-file-outer meshes, replacing the band does not put `centroid` or `verticesParams` in the patch; see `movedVertices` and `removedVertices` for the changes to the auxiliary vertices |
 | `incrementalRebuild` | `boolean` | `true` | Replaces the rebuild loops inside `updateTin()` with local band replacements. Pass `false` to keep the current procedure |
-| `strictFlipSearch` | `boolean` | `true` | V3 only. When `updateTin()` could not reach `strict` because intersections remained (`strict_error` under `strict`, `loose` under `auto`), tries an edge-flip search (MaplatTin #101). The result becomes `strict` if the search succeeds and stays as before otherwise. Output of inputs that are already `strict` is unchanged. Pass `false` to skip it. It never runs with `incrementalRebuild: false`, `loose`, V2 or a requested world-file outer |
+| `strictFlipSearch` | `boolean` | `true` | When `updateTin()` could not reach `strict` because intersections remained (`strict_error` under `strict`, `loose` under `auto`), tries an edge-flip search (MaplatTin #101). The result becomes `strict` if the search succeeds and stays as before otherwise. Output of inputs that are already `strict` is unchanged. Pass `false` to skip it. It never runs with `incrementalRebuild: false`, `loose` or a requested world-file outer. Works on V3 and V2 |
 
 | Method / property | Description |
 | --- | --- |

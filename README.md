@@ -310,7 +310,7 @@ for (const { vertices, forw, bakw, planes } of tin.collapsedTriangles) {
 
 ### Edge-flip search for inputs that did not reach `strict` (`strictFlipSearch`)
 
-When V3 `updateTin()` has built everything and intersections still remain (`strict_error` under
+When `updateTin()` (V3 and V2) has built everything and intersections still remain (`strict_error` under
 `strictMode: "strict"`, `loose` under `"auto"`), it finally tries an edge-flip search (MaplatTin #101).
 
 The procedure so far (overlap resolution, dropping hull edges, supplement pairs, thinning the ring) only
@@ -331,7 +331,10 @@ flips too, and avoids going back and forth by not re-creating an edge it has jus
   the search cannot fix, it added about 0.15 s (median) and up to about 0.7 s to `updateTin()` in our measurements.
 - It does not run for inputs with no intersections but a remaining collapsed triangle (see the section above).
 - Pass `strictFlipSearch: false` to skip it (same output as before). It never runs with
-  `incrementalRebuild: false`, `loose`, V2 or a requested world-file outer.
+  `incrementalRebuild: false`, `loose` or a requested world-file outer.
+- It works the same way on V2 (`useV2Algorithm: true`). V2 has only the four corner auxiliary vertices; the
+  search never flips the edges of that ring. Output of V2 inputs that are already `strict` is unchanged too.
+  This matters for GCPs without a CRS, which Maplat Editor builds with V2.
 - When the search made the result `strict`, `tin.rebuildDiagnostics.flipSearch` holds `{ flips, round }`
   (number of flips, and which restart succeeded).
 
