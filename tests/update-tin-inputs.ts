@@ -1,6 +1,8 @@
 import Delaunator from "delaunator";
 import type { Options } from "../src/index.ts";
 import { fixtureOptions } from "./supplement-fixtures.ts";
+// 入力の座標も、CPU に依らず同じにする
+import { cos, sin } from "../src/trig.ts";
 
 // `updateTin()` の出力が変わらないことを固定する試験（update-tin-digests.test.ts）の入力。
 // 乱数は mulberry32 で、種を固定する。同じ種からは、いつでも同じ入力ができる。
@@ -68,8 +70,8 @@ export function randomInput(seed: number, count: number, rel: number): Input {
     const key = `${x},${y}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const waveX = 0.03 * side * Math.sin((2 * Math.PI * y) / side);
-    const waveY = 0.03 * side * Math.sin((2 * Math.PI * x) / side);
+    const waveX = 0.03 * side * sin((2 * Math.PI * y) / side);
+    const waveY = 0.03 * side * sin((2 * Math.PI * x) / side);
     points.push([
       [x, y],
       [
@@ -202,7 +204,7 @@ export const FAMILIES: Record<string, (seed: number) => Input> = {
         if (random() > fraction) return p;
         const distance = amplitude * (0.2 + random());
         const angle = random() * 2 * Math.PI;
-        return [[p[0][0] + distance * Math.cos(angle), p[0][1] + distance * Math.sin(angle)], p[1]];
+        return [[p[0][0] + distance * cos(angle), p[0][1] + distance * sin(angle)], p[1]];
       }) as Points,
     };
   },

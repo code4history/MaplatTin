@@ -12,8 +12,8 @@
  * その値から作る補助頂点の位置が違うと、同じ対応点から作った compiled の末尾の桁が、機械によって変わる。
  *
  * ここでは同じ式（fdlibm）を JavaScript の四則だけで書く。四則は IEEE 754 で 1 通りに決まるので、どの機械でも
- * 同じ値になる。x86 の V8 の `Math` とは、-8〜8 の sin・cos と、幅広い大きさの atan2 を 100 万回ずつ比べて、
- * 1 ビットも違わなかった（x86 で作った compiled は変わらない）。
+ * 同じ値になる。x86 の V8（Node.js 24）の `Math` とは、一様な乱数に加えて、π/2 の倍数のすぐ近く・とても大きい比や
+ * 小さい比・非正規数でも比べて、1 ビットも違わなかった（x86 で作った compiled は変わらない）。
  *
  * compiled に残る値、または三角網の張り方を決める値を求める所では、`Math` ではなくこちらを使う。
  */
@@ -34,6 +34,7 @@ const C4 = -2.75573143513906633035e-7;
 const C5 = 2.08757232129817482790e-9;
 const C6 = -1.13596475577881948265e-11;
 
+const HALF_PI = Math.PI / 2;
 const TWO_OVER_PI = 6.36619772367581382433e-1;
 /** π/2 を 33 ビットずつに分けたもの（`P1 + P1_TAIL` など）。引く回数を増やすほど細かい所まで合う。 */
 const P1 = 1.57079632673412561417;
@@ -63,6 +64,8 @@ function fromHighWord(high: number): number {
 
 /** [-π/4, π/4] の sin(x + tail)。 */
 function kernelSin(x: number, tail: number, hasTail: boolean): number {
+  // とても小さい残り（π の倍数のすぐ近く）は、もとの式も尾を足さずに返す
+  if (highWord(x) < 0x3e400000) return x;
   const z = x * x;
   const v = z * x;
   const r = S2 + z * (S3 + z * (S4 + z * (S5 + z * S6)));
@@ -109,7 +112,9 @@ function reduce(x: number): number {
     let w = n * P1_TAIL;
     head = r - w;
     const e = ix >> 20;
-    if (e - exponent(head) > 16) {
+    // 32 回より少ない引き算で、上位の桁が π/2 の倍数と違えば、桁は落ちていない（1 回で足りる）
+    const clear = n < 32 && ix !== highWord(n * HALF_PI);
+    if (!clear && e - exponent(head) > 16) {
       let before = r;
       w = n * P2;
       r = before - w;
@@ -137,7 +142,7 @@ const REDUCE_LIMIT = 823549;
 export function sin(x: number): number {
   if (!(Math.abs(x) <= REDUCE_LIMIT)) return Math.sin(x);
   const ix = highWord(x);
-  if (ix <= 0x3fe921fb) return ix < 0x3e400000 ? x : kernelSin(x, 0, false);
+  if (ix <= 0x3fe921fb) return kernelSin(x, 0, false);
   switch (reduce(x) & 3) {
     case 0:
       return kernelSin(head, tail, true);
@@ -216,7 +221,7 @@ const PI_LOW = 1.2246467991473532e-16;
 export function atan2(y: number, x: number): number {
   // 0・無限大・NaN の答えは、仕様で 1 通りに決まっている
   if (y === 0 || x === 0 || !Number.isFinite(x) || !Number.isFinite(y)) return Math.atan2(y, x);
-  const k = (highWord(y) >> 20) - (highWord(x) >> 20);
+  const k = (highWord(y) - highWord(x)) >> 20;
   let z: number;
   if (k > 60) return y > 0 ? Math.PI / 2 : -Math.PI / 2;
   if (k < -60 && x < 0) z = 0;

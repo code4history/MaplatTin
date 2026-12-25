@@ -8,8 +8,32 @@ import { mulberry32 } from "./update-tin-inputs.ts";
 
 const COUNT = 200000;
 const EXPECTED = { sin: "12ee880dd1670119", cos: "6fd9d4a779cc6ef9", atan2: "8801c13139f35e49" };
+const EXPECTED_HARD = { sin: "da395dec663b3159", cos: "fdd1c2f27e09a360", atan2: "d7713ca72eac9615" };
 const digest = (values: Float64Array) =>
   crypto.createHash("sha256").update(new Uint8Array(values.buffer)).digest("hex").slice(0, 16);
+
+/**
+ * 一様な乱数では踏まない、狭い所の入力: π/2 の倍数のすぐ近く（引き算の残りがとても小さい所を含む）と、
+ * 比が 2 の 60 乗の前後・とても大きい・小さい値・非正規数の atan2。
+ */
+function hardInputs() {
+  const random = mulberry32(7);
+  const sign = () => (random() < 0.5 ? -1 : 1);
+  const angles = new Float64Array(COUNT);
+  const ys = new Float64Array(COUNT);
+  const xs = new Float64Array(COUNT);
+  for (let i = 0; i < COUNT; i++) {
+    const n = sign() * Math.floor(random() * (i % 2 ? 40 : 500000));
+    angles[i] = (n * Math.PI) / 2 + (random() - 0.5) * 2 ** -Math.floor(random() * 50);
+    ys[i] = random() - 0.5;
+    xs[i] = random() - 0.5;
+    if (i % 4 === 0) xs[i] *= 2 ** (58 + Math.floor(random() * 6));
+    else if (i % 4 === 1) ys[i] *= 2 ** (58 + Math.floor(random() * 6));
+    else if (i % 4 === 2) ys[i] = sign() * Number.MIN_VALUE * Math.floor(random() * 1e6);
+    else xs[i] *= 2 ** Math.floor(random() * 2000 - 1000);
+  }
+  return { angles, ys, xs };
+}
 
 function inputs() {
   const random = mulberry32(42);
@@ -27,12 +51,16 @@ function inputs() {
 describe("CPU に依らない三角関数（#147）", () => {
   const { angles, ys, xs } = inputs();
 
-  it("x86 の Math と 1 ビットも違わない", () => {
+  it.each([
+    ["乱数の入力", inputs, EXPECTED],
+    ["π/2 の倍数の近くなど、狭い所の入力", hardInputs, EXPECTED_HARD],
+  ])("x86 の Math と 1 ビットも違わない: %s", (_name, make, expected) => {
+    const { angles: a, ys: y, xs: x } = make();
     expect({
-      sin: digest(angles.map((a) => sin(a))),
-      cos: digest(angles.map((a) => cos(a))),
-      atan2: digest(ys.map((y, i) => atan2(y, xs[i]))),
-    }).toEqual(EXPECTED);
+      sin: digest(a.map((v) => sin(v))),
+      cos: digest(a.map((v) => cos(v))),
+      atan2: digest(y.map((v, i) => atan2(v, x[i]))),
+    }).toEqual(expected);
   });
 
   it("この機械の Math とは、最後の 1 ビットより大きく違わない", () => {
