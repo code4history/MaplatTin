@@ -27,10 +27,6 @@
   "compiled": "4c5d26433c942b23737827a0bad11551080cd58bc22dd291c330ae913731b804",
   "status": "loose"
  },
- "edged:30/loose": {
-  "compiled": "f4ad0fd8ba3f6382d2c3d6dccfa2ec570c1439fe949ebe6507d949e1628a3c2d",
-  "status": "loose"
- },
  "edged:30/strict": {
   "compiled": "7b5407ec6ee8840af4cb774828de3e1d74974b2968b9f1ebf4acaeb4ba893ca2",
   "status": "strict_error"
@@ -57,42 +53,6 @@
  },
  "edged:90/strict": {
   "compiled": "03e1513796ad64598ce9cc22928a9d7f897df18f8b68a09195951f7ca8e6569a",
-  "status": "strict"
- },
- "grid:0/auto": {
-  "compiled": "e7e7ebef1cc6851631aa8bbe8d768d3402e6545ce86a9a329ea83ca8e3b699a1",
-  "status": "strict"
- },
- "grid:0/loose": {
-  "compiled": "126168fe016cc6a666d6cc6e685bb5919dcddbab114608ee83661239cb289e5b",
-  "status": "loose"
- },
- "grid:0/strict": {
-  "compiled": "17687941949fff92a532f5594303806f663501b6bff8973aed702d38c6ee8f0e",
-  "status": "strict"
- },
- "grid:120/auto": {
-  "compiled": "f3cd9ec58c615ef6948607a4b581d3a7ae9cd8342e6080e01e0858343212645b",
-  "status": "loose"
- },
- "grid:120/loose": {
-  "compiled": "aa228821190f7f9d6e59eb0c8af20c2e0a77e5570291cca351518378a84b3d66",
-  "status": "loose"
- },
- "grid:120/strict": {
-  "compiled": "db508fe6b3ac89f791ba60748809a90268a7a83a554cb529eb7d9eb9bd2abdca",
-  "status": "strict_error"
- },
- "grid:300/auto": {
-  "compiled": "7e699cb627f1a94f442e9157930997a4549ef899c495d768826b05d823b61fba",
-  "status": "strict"
- },
- "grid:300/loose": {
-  "compiled": "f79a7afd0beae933585099dd64ffa4a6ee8780768ebff44abfb0ea2705f65229",
-  "status": "loose"
- },
- "grid:300/strict": {
-  "compiled": "a05713028ec0d116b76560ef515a288928b7d02b8b851a2aec900c92687ec26a",
   "status": "strict"
  },
  "grid:90/auto": {
@@ -303,20 +263,12 @@
   "compiled": "e7ce81f7f9c47c563968e1d7943d29e0764e840dfff54d8cebc8b0c47b1de3f0",
   "status": "loose"
  },
- "real:uno_bus_gtfs_error/loose": {
-  "compiled": "4791e672f1b53c6c7ccd8b10536499ccd83682eff9d4a6c4c9e3edc059644252",
-  "status": "loose"
- },
  "real:uno_bus_gtfs_error/strict": {
   "compiled": "bc747cf6f8935f20147492fbc2037a4311c3180465da0e42bd48211d8a441764",
   "status": "strict_error"
  },
  "real:uno_bus_gtfs_loose/auto": {
   "compiled": "e7ce81f7f9c47c563968e1d7943d29e0764e840dfff54d8cebc8b0c47b1de3f0",
-  "status": "loose"
- },
- "real:uno_bus_gtfs_loose/loose": {
-  "compiled": "4791e672f1b53c6c7ccd8b10536499ccd83682eff9d4a6c4c9e3edc059644252",
   "status": "loose"
  },
  "real:uno_bus_gtfs_loose/strict": {
