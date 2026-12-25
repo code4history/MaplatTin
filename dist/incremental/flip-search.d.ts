@@ -26,6 +26,13 @@ export declare const FLIP_SEARCH_MAX_BAD = 32;
  * 0.5 秒になる（中央は 0.2 秒）。
  */
 export declare const FLIP_SEARCH_WORK = 150000;
+/** 細い三角形を減らす段の、反転の回数の上限（時計は見ない）。 */
+export declare const FLIP_SMOOTH_STEPS = 1000;
+/**
+ * 細い三角形を減らす段で、反転の前後の最小の角（sin）を比べるときの、相対の余裕。この割合より大きくならない
+ * 反転は採らない（丸めの差で、同じ辺を往復しないため）。
+ */
+export declare const FLIP_SMOOTH_MARGIN = 1e-7;
 export interface FlipSearchResult {
     /** 新しい三角形の並び（頂点の id。紙の面での向きは、網の `forwSign`） */
     triangles: Triangle[];
@@ -33,6 +40,8 @@ export interface FlipSearchResult {
     flips: number;
     /** 何回目のやり直しで届いたか（0 から） */
     round: number;
+    /** 届いた後に、細い三角形を減らすために行った反転の回数 */
+    smoothed: number;
 }
 /**
  * 辺の反転の探索で、全部の三角形が合格する網を探す。
@@ -41,7 +50,8 @@ export interface FlipSearchResult {
  * ないこと。外周（補助頂点の輪）は変えないので、外周が両面で単純な網なら、届いた網は両面で重なりが無い。
  *
  * @param collapsed 三角形（片方の面の 3 点）がつぶれているか（strict の最終判定と同じ関数を渡す）
+ * @param smooth 届いた後に、細い三角形を減らす反転を続けるか（既定は true。false は、探索だけの結果との比べに使う）
  * @returns 届かなければ undefined
  */
-export declare function searchStrictFlips(mesh: IncrementalMesh, collapsed: (triangle: [number, number][]) => boolean): FlipSearchResult | undefined;
+export declare function searchStrictFlips(mesh: IncrementalMesh, collapsed: (triangle: [number, number][]) => boolean, smooth?: boolean): FlipSearchResult | undefined;
 export {};

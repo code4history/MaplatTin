@@ -154,12 +154,10 @@ describe("辺の反転の探索: 全部を組んでも strict にならなかっ
     expect(strict).toBeGreaterThan(10);
   });
 
-  it("loose 指定・V2・incrementalRebuild: false では、探索を試さない", () => {
+  it("loose 指定・incrementalRebuild: false では、探索を試さない", () => {
     const options = subset(408);
     for (const extra of [
       { strictMode: Tin.MODE_LOOSE },
-      { strictMode: Tin.MODE_STRICT, useV2Algorithm: true },
-      { strictMode: Tin.MODE_AUTO, useV2Algorithm: true },
       { strictMode: Tin.MODE_STRICT, incrementalRebuild: false },
       { strictMode: Tin.MODE_AUTO, incrementalRebuild: false }
     ] as Partial<Options>[]) {
