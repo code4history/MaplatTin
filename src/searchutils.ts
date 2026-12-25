@@ -93,7 +93,6 @@ function insertSearchIndex(
 function removeSearchIndex(
   searchIndex: SearchIndex,
   tris: SearchTris,
-  tins?: TinsBD,
 ) {
   const keys = searchKeysOf(tris);
 
@@ -107,15 +106,6 @@ function removeSearchIndex(
       searchIndex[key] = filtered;
     }
   });
-
-  if (tins) {
-    const removeFeature = (collection?: Tins, target?: Tri) => {
-      if (!collection || !target) return;
-      collection.features = collection.features.filter((tri) => tri !== target);
-    };
-    removeFeature(tins.forw, tris.forw);
-    removeFeature(tins.bakw, tris.bakw);
-  }
 }
 
 export { calcSearchKeys, insertSearchIndex, removeSearchIndex };
