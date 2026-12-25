@@ -3116,12 +3116,12 @@ function br(n, t, e) {
   }
   e && (e.forw.features.push(t.forw), e.bakw.features.push(t.bakw));
 }
-function bo(n, t, e) {
-  vr(t).forEach((r) => {
-    const i = n[r];
-    if (!i) return;
-    const o = i.filter((a) => a !== t);
-    o.length === 0 ? delete n[r] : n[r] = o;
+function bo(n, t) {
+  vr(t).forEach((s) => {
+    const r = n[s];
+    if (!r) return;
+    const i = r.filter((o) => o !== t);
+    i.length === 0 ? delete n[s] : n[s] = i;
   });
 }
 function bn(n, t = 1e-6) {

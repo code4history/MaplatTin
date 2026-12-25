@@ -26,5 +26,5 @@ declare function calcSearchKeys(tri: Tri): string[];
  * @throws キーの不一致エラー
  */
 declare function insertSearchIndex(searchIndex: SearchIndex, tris: SearchTris, tins?: TinsBD): void;
-declare function removeSearchIndex(searchIndex: SearchIndex, tris: SearchTris, tins?: TinsBD): void;
+declare function removeSearchIndex(searchIndex: SearchIndex, tris: SearchTris): void;
 export { calcSearchKeys, insertSearchIndex, removeSearchIndex };
