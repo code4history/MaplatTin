@@ -96,11 +96,13 @@ export interface RebuildDiagnostics {
     fellBack: boolean;
     /**
      * 全部を組んでも strict にならなかったので、辺の反転の探索で strict にした（MaplatTin#101）。`flips` は
-     * 反転の回数、`round` は何回目のやり直しで届いたか（0 から）。探索で strict にしていなければ項目ごと無い。
+     * 反転の回数、`round` は何回目のやり直しで届いたか（0 から）、`smoothed` は、届いた後に細い三角形を減らすために
+     * 行った反転の回数。探索で strict にしていなければ項目ごと無い。
      */
     flipSearch?: {
         flips: number;
         round: number;
+        smoothed: number;
     };
 }
 /**
@@ -160,6 +162,9 @@ export interface Options {
      * strict になる入力の出力は変わらない。届かなければ、今までの結果のまま。手間の上限は、反転の回数と、調べる
      * 反転の候補の数で決めてあり（時計は見ない）、同じ入力からは同じ結果になる。false を渡すと試さない
      * （今までと同じ出力）。つぶれた三角形が残って strict にならなかった入力（MaplatTin#131）には試さない。
+     *
+     * 探索が strict に届いたら、続けて、細い三角形を減らす反転だけを行う（strict を保ったまま、探索が作った三角形の
+     * 周りで、2 枚の最小の角が大きくなる反転）。探索で届いた網の三角形の張り方が、細い三角形の少ない方へ変わる。
      * `incrementalRebuild: false`・loose 指定・world file 外周の指定では、どちらでも試さない。
      */
     strictFlipSearch?: boolean;
@@ -484,6 +489,7 @@ export declare class Tin extends Transform {
      *
      * V3・V2 のどちらも同じ手順で試す。V2 の補助頂点は四隅だけで、探索は補助頂点の輪の辺を反転せず、補助頂点
      * だけの三角形も増やさない。扇形の外挿の網の向き（-1）が合わない網は、取り込みの段で断る（V2 でも同じ）。
+     * 届いたら、続けて、細い三角形を減らす反転だけを行ってから採る（{@link searchStrictFlips}）。
      *
      * `strictFlipSearch: false`・`incrementalRebuild: false`・loose 指定・world file 外周の指定では、試さない。
      */
