@@ -150,7 +150,8 @@ export interface Options {
      */
     incrementalBand?: boolean;
     /**
-     * V3 だけ。全部を組んでも、交差が残って strict にならなかった入力で、辺の反転の探索を試す（MaplatTin#101）。
+     * 全部を組んでも、交差が残って strict にならなかった入力で、辺の反転の探索を試す（MaplatTin#101）。V3・V2 の
+     * どちらにも効く。
      * 既定は true。今までの手順（重なりの解消・凸包の辺を外す・補完点・補助頂点の手当て）は、反転した後の
      * 2 つの三角形が両方とも合格する反転だけを採るので、合格でない三角形の数が減らない反転を挟まないと届かない
      * strict な網（局所更新を重ねると届く網が、その例）には届かない。探索は、そういう反転も採る。
@@ -159,7 +160,7 @@ export interface Options {
      * strict になる入力の出力は変わらない。届かなければ、今までの結果のまま。手間の上限は、反転の回数と、調べる
      * 反転の候補の数で決めてあり（時計は見ない）、同じ入力からは同じ結果になる。false を渡すと試さない
      * （今までと同じ出力）。つぶれた三角形が残って strict にならなかった入力（MaplatTin#131）には試さない。
-     * `incrementalRebuild: false`・loose 指定・V2・world file 外周の指定では、どちらでも試さない。
+     * `incrementalRebuild: false`・loose 指定・world file 外周の指定では、どちらでも試さない。
      */
     strictFlipSearch?: boolean;
 }
@@ -481,7 +482,10 @@ export declare class Tin extends Transform {
      * 切り替えた網も、紙の面の三角網は同じもの（地理面だけを別に組み直している）なので、組み直さずに、そこから
      * 始められる。
      *
-     * `strictFlipSearch: false`・`incrementalRebuild: false`・V2・loose 指定・world file 外周の指定では、試さない。
+     * V3・V2 のどちらも同じ手順で試す。V2 の補助頂点は四隅だけで、探索は補助頂点の輪の辺を反転せず、補助頂点
+     * だけの三角形も増やさない。扇形の外挿の網の向き（-1）が合わない網は、取り込みの段で断る（V2 でも同じ）。
+     *
+     * `strictFlipSearch: false`・`incrementalRebuild: false`・loose 指定・world file 外周の指定では、試さない。
      */
     private reachStrictByFlipSearch;
     /**
