@@ -183,15 +183,14 @@ export function isSimpleRing(p: readonly Position[]): boolean {
   return true;
 }
 
-/**
- * 辺の鍵（向きによらない）。頂点の id が 2^15 より小さければ、鍵は 31 bit の整数（Smi）に収まる。Map の
- * 表（辺の持ち主・属性）は、鍵が整数のほうが、浮動小数の鍵より、引くのも複製するのも速い。大きい id の辺の鍵は
- * 2^30 より上に置く（小さい id の鍵と重ならない）。
- */
+// 辺の鍵の組み立て。頂点の id が 2^15 より小さければ、鍵は 31 bit の整数（Smi）に収まる。Map の表（辺の持ち主・
+// 属性）は、鍵が整数のほうが、浮動小数の鍵より、引くのも複製するのも速い。大きい id の辺の鍵は 2^30 より上に置く
+// （小さい id の鍵と重ならない）
 const SMALL_ID = 2 ** 15;
 const LARGE_BASE = 2 ** 26;
 const LARGE_OFFSET = 2 ** 30;
 
+/** 辺の鍵（向きによらない）。 */
 export function edgeKey(a: number, b: number): number {
   const lo = a < b ? a : b;
   const hi = a < b ? b : a;
