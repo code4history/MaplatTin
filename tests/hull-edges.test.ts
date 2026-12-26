@@ -31,6 +31,34 @@ describe("convexHullEdges", () => {
   });
 });
 
+describe("convexHullEdges の使い回し", () => {
+  const square: Position[] = [[0, 0], [10, 0], [10, 10], [0, 10], [5, 5]];
+
+  it("同じ座標を続けて渡すと同じ結果を返し、返した配列を書き換えても次の結果は変わらない", () => {
+    const first = convexHullEdges(square);
+    const expected = sorted(first);
+    first[0][0] = 99;
+    first.pop();
+    expect(sorted(convexHullEdges(square))).toEqual(expected);
+    expect(sorted(convexHullEdges(square.map(([x, y]) => [x, y])))).toEqual(expected);
+  });
+
+  it("座標が 1 つでも違えば、使い回さずに求め直す", () => {
+    expect(sorted(convexHullEdges(square))).toEqual(sorted([[0, 1], [1, 2], [2, 3], [3, 0]]));
+    // 内側だった点が、外へ出る
+    const moved = square.map(([x, y], i): Position => (i === 4 ? [5, 20] : [x, y]));
+    expect(sorted(convexHullEdges(moved))).toEqual(sorted([[0, 1], [1, 2], [2, 4], [4, 3], [3, 0]]));
+    // 戻すと、もとの結果になる
+    expect(sorted(convexHullEdges(square))).toEqual(sorted([[0, 1], [1, 2], [2, 3], [3, 0]]));
+  });
+
+  it("0 と -0 は同じ座標として、あとの添字を落とす", () => {
+    expect(sorted(convexHullEdges([[0, 0], [4, 0], [4, 4], [0, 4], [-0, 0]]))).toEqual(
+      sorted([[0, 1], [1, 2], [2, 3], [3, 0]])
+    );
+  });
+});
+
 describe("hullEdgeKey", () => {
   it("辺の向きによらない鍵になる", () => {
     expect(hullEdgeKey([3, 12])).toBe(hullEdgeKey([12, 3]));

@@ -153,18 +153,41 @@ function withoutCoincidentVertices(
   vertices: VertexPosition[],
   points: { forw: Feature<Point>[]; bakw: Feature<Point>[] }
 ): VertexPosition[] {
-  const usedForw = new Set(
-    points.forw.map(({ geometry }) => String(geometry!.coordinates))
-  );
-  const usedBakw = new Set(
-    points.bakw.map(({ geometry }) => String(geometry!.coordinates))
-  );
+  // 点（千単位）の座標を文字列にして集めず、少数の補助頂点の座標の表に、点を引き当てる。
+  // 座標の一致は、数の一致（0 と -0 は同じ。文字列にしても同じ）
+  const hits = (list: Feature<Point>[], plane: "forw" | "bakw") => {
+    const wanted = new Map<number, Set<number>>();
+    for (const vertex of vertices) {
+      const [x, y] = vertex[plane];
+      const ys = wanted.get(x);
+      if (ys) ys.add(y);
+      else wanted.set(x, new Set([y]));
+    }
+    const hit = new Map<number, Set<number>>();
+    for (const { geometry } of list) {
+      const [x, y] = geometry!.coordinates;
+      if (!wanted.get(x)?.has(y)) continue;
+      const ys = hit.get(x);
+      if (ys) ys.add(y);
+      else hit.set(x, new Set([y]));
+    }
+    return hit;
+  };
+  const pointForw = hits(points.forw, "forw");
+  const pointBakw = hits(points.bakw, "bakw");
+  // 先に残した補助頂点と同じ位置のものも除く（座標が一致するのは、点か、先に残した補助頂点）
+  const keptForw = new Map<number, Set<number>>();
+  const keptBakw = new Map<number, Set<number>>();
+  const has = (table: Map<number, Set<number>>, [x, y]: Position) => table.get(x)?.has(y) === true;
+  const add = (table: Map<number, Set<number>>, [x, y]: Position) => {
+    const ys = table.get(x);
+    if (ys) ys.add(y);
+    else table.set(x, new Set([y]));
+  };
   return vertices.filter(({ forw, bakw }) => {
-    const keyForw = String(forw);
-    const keyBakw = String(bakw);
-    if (usedForw.has(keyForw) || usedBakw.has(keyBakw)) return false;
-    usedForw.add(keyForw);
-    usedBakw.add(keyBakw);
+    if (has(pointForw, forw) || has(keptForw, forw) || has(pointBakw, bakw) || has(keptBakw, bakw)) return false;
+    add(keptForw, forw);
+    add(keptBakw, bakw);
     return true;
   });
 }

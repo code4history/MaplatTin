@@ -133,7 +133,9 @@ export function tinsFromTriangles(
   const { mesh, indexOf } = build;
   const features: Tri[] = [];
   for (const triangle of triangles) {
-    const [a, b, c] = triangle.map((vertex) => mesh.vertices.get(vertex)!);
+    const a = mesh.vertices.get(triangle[0])!;
+    const b = mesh.vertices.get(triangle[1])!;
+    const c = mesh.vertices.get(triangle[2])!;
     features.push({
       type: "Feature",
       properties: {

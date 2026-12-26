@@ -183,11 +183,18 @@ export function isSimpleRing(p: readonly Position[]): boolean {
   return true;
 }
 
-const KEY_BASE = 2 ** 26;
+// 辺の鍵の組み立て。頂点の id が 2^15 より小さければ、鍵は 31 bit の整数（Smi）に収まる。Map の表（辺の持ち主・
+// 属性）は、鍵が整数のほうが、浮動小数の鍵より、引くのも複製するのも速い。大きい id の辺の鍵は 2^30 より上に置く
+// （小さい id の鍵と重ならない）
+const SMALL_ID = 2 ** 15;
+const LARGE_BASE = 2 ** 26;
+const LARGE_OFFSET = 2 ** 30;
 
 /** 辺の鍵（向きによらない）。 */
 export function edgeKey(a: number, b: number): number {
-  return a < b ? a * KEY_BASE + b : b * KEY_BASE + a;
+  const lo = a < b ? a : b;
+  const hi = a < b ? b : a;
+  return hi < SMALL_ID ? lo * SMALL_ID + hi : LARGE_OFFSET + lo * LARGE_BASE + hi;
 }
 
 const sign2 = (p: Position, q: Position, r: Position): number =>
@@ -286,14 +293,14 @@ class Patch {
 }
 
 export class IncrementalMesh {
-  readonly vertices = new Map<number, MeshVertex>();
-  readonly triangles = new Map<number, Triangle>();
-  /** 頂点 → その頂点を持つ三角形 */
-  readonly byVertex = new Map<number, Set<number>>();
-  /** 辺 → その辺を持つ三角形（1 つなら網の外周の辺） */
-  readonly byEdge = new Map<number, number[]>();
+  readonly vertices: Map<number, MeshVertex>;
+  readonly triangles: Map<number, Triangle>;
+  /** 頂点 → その頂点を持つ三角形（書き換えるときは {@link ownersOfVertex} を通す） */
+  readonly byVertex: Map<number, Set<number>>;
+  /** 辺 → その辺を持つ三角形（1 つなら網の外周の辺。書き換えるときは {@link ownersOfEdge} を通す） */
+  readonly byEdge: Map<number, number[]>;
   /** 辺の属性（{@link EDGE_REQUIRED}・{@link EDGE_HULL}・{@link EDGE_PROTECT} の和） */
-  readonly edgeFlags = new Map<number, number>();
+  readonly edgeFlags: Map<number, number>;
   /** ok でない三角形 */
   readonly bad = new Set<number>();
   /** 外周 ∂M が 1 本の輪で、両面とも単純か */
@@ -306,15 +313,49 @@ export class IncrementalMesh {
 
   private nextVertex = 0;
   private nextTriangle = 0;
+  /**
+   * この網だけが持つ（複製と共有していない）`byVertex`・`byEdge` の中身。複製は、表の中身（Set・配列）を
+   * 写さずに共有し、書き換えるときに、持ち主の網が自分の分を複製する（{@link clone}）。
+   */
+  private owned = new WeakSet<object>();
 
   /** 網の向き（紙の面の向きの符号 × 地理面の向きの符号） */
   readonly sigma: -1 | 1;
   /** 新しく作る三角形の、紙の面での頂点の並びの向き（取り込んだ網の多数決） */
   readonly forwSign: -1 | 1;
 
-  constructor(sigma: -1 | 1, forwSign: -1 | 1) {
+  /**
+   * @param from 複製のもと。頂点・三角形・辺の属性の表は、もとの挿入順のまま写す（三角網の書き出しの順が
+   *   これで決まる）。頂点の中身と三角形の頂点の配列は共有する
+   */
+  constructor(sigma: -1 | 1, forwSign: -1 | 1, from?: IncrementalMesh) {
     this.sigma = sigma;
     this.forwSign = forwSign;
+    this.vertices = new Map(from?.vertices);
+    this.triangles = new Map(from?.triangles);
+    this.edgeFlags = new Map(from?.edgeFlags);
+    this.byVertex = new Map(from?.byVertex);
+    this.byEdge = new Map(from?.byEdge);
+  }
+
+  /** 頂点の持ち主の Set を、書き換えてよい形で返す（複製と共有していれば、先に複製する）。 */
+  private ownersOfVertex(vertex: number): Set<number> | undefined {
+    const owners = this.byVertex.get(vertex);
+    if (!owners || this.owned.has(owners)) return owners;
+    const own = new Set(owners);
+    this.owned.add(own);
+    this.byVertex.set(vertex, own);
+    return own;
+  }
+
+  /** 辺の持ち主の配列を、書き換えてよい形で返す（複製と共有していれば、先に複製する）。 */
+  private ownersOfEdge(key: number): number[] | undefined {
+    const owners = this.byEdge.get(key);
+    if (!owners || this.owned.has(owners)) return owners;
+    const own = owners.slice();
+    this.owned.add(own);
+    this.byEdge.set(key, own);
+    return own;
   }
 
   // ── 頂点・三角形・辺の表 ──
@@ -332,7 +373,9 @@ export class IncrementalMesh {
       bakw: copyPosition(bakw),
       groups
     });
-    this.byVertex.set(id, new Set());
+    const owners = new Set<number>();
+    this.owned.add(owners);
+    this.byVertex.set(id, owners);
     return id;
   }
 
@@ -352,11 +395,15 @@ export class IncrementalMesh {
     const tri: Triangle = [a, b, c];
     this.triangles.set(id, tri);
     for (let i = 0; i < 3; i++) {
-      this.byVertex.get(tri[i])!.add(id);
+      this.ownersOfVertex(tri[i])!.add(id);
       const key = edgeKey(tri[i], tri[(i + 1) % 3]);
-      const list = this.byEdge.get(key);
+      const list = this.ownersOfEdge(key);
       if (list) list.push(id);
-      else this.byEdge.set(key, [id]);
+      else {
+        const fresh = [id];
+        this.owned.add(fresh);
+        this.byEdge.set(key, fresh);
+      }
     }
     if (!this.ok(a, b, c)) this.bad.add(id);
     const group = this.forbiddenGroup(a, b, c);
@@ -369,11 +416,11 @@ export class IncrementalMesh {
     const tri = this.triangles.get(id)!;
     this.triangles.delete(id);
     for (let i = 0; i < 3; i++) {
-      this.byVertex.get(tri[i])?.delete(id);
+      this.ownersOfVertex(tri[i])?.delete(id);
       const key = edgeKey(tri[i], tri[(i + 1) % 3]);
       const list = this.byEdge.get(key)!;
       if (list.length === 1) this.byEdge.delete(key);
-      else list.splice(list.indexOf(id), 1);
+      else this.ownersOfEdge(key)!.splice(list.indexOf(id), 1);
     }
     this.bad.delete(id);
     const group = this.forbiddenGroup(tri[0], tri[1], tri[2]);
@@ -1051,27 +1098,19 @@ export class IncrementalMesh {
    *   動かさない・群を変えないとき（頂点の追加と削除・三角形の差し替えだけのとき）に限る
    */
   clone(shareVertices = false): IncrementalMesh {
-    const copy = new IncrementalMesh(this.sigma, this.forwSign);
-    for (const [id, vertex] of this.vertices) {
-      copy.vertices.set(
-        id,
-        shareVertices
-          ? vertex
-          : {
-              ref: vertex.ref,
-              forw: copyPosition(vertex.forw),
-              bakw: copyPosition(vertex.bakw),
-              groups: [...vertex.groups]
-            }
-      );
+    const copy = new IncrementalMesh(this.sigma, this.forwSign, this);
+    if (!shareVertices) {
+      for (const [id, vertex] of this.vertices) {
+        copy.vertices.set(id, {
+          ref: vertex.ref,
+          forw: copyPosition(vertex.forw),
+          bakw: copyPosition(vertex.bakw),
+          groups: [...vertex.groups]
+        });
+      }
     }
-    // 三角形の頂点の配列は、作った後に書き換えないので、共有する
-    for (const [id, triangle] of this.triangles)
-      copy.triangles.set(id, triangle);
-    for (const [id, owners] of this.byVertex)
-      copy.byVertex.set(id, new Set(owners));
-    for (const [key, owners] of this.byEdge) copy.byEdge.set(key, [...owners]);
-    for (const [key, flags] of this.edgeFlags) copy.edgeFlags.set(key, flags);
+    // 持ち主の Set と配列は、写さずに共有する。どちらの網も、書き換えるときに自分の分を複製する
+    this.owned = new WeakSet();
     for (const id of this.bad) copy.bad.add(id);
     copy.boundarySimple = this.boundarySimple;
     copy.forbiddenBoundary = this.forbiddenBoundary;
