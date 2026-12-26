@@ -286,14 +286,14 @@ class Patch {
 }
 
 export class IncrementalMesh {
-  readonly vertices = new Map<number, MeshVertex>();
-  readonly triangles = new Map<number, Triangle>();
+  readonly vertices: Map<number, MeshVertex>;
+  readonly triangles: Map<number, Triangle>;
   /** 頂点 → その頂点を持つ三角形 */
   readonly byVertex = new Map<number, Set<number>>();
   /** 辺 → その辺を持つ三角形（1 つなら網の外周の辺） */
   readonly byEdge = new Map<number, number[]>();
   /** 辺の属性（{@link EDGE_REQUIRED}・{@link EDGE_HULL}・{@link EDGE_PROTECT} の和） */
-  readonly edgeFlags = new Map<number, number>();
+  readonly edgeFlags: Map<number, number>;
   /** ok でない三角形 */
   readonly bad = new Set<number>();
   /** 外周 ∂M が 1 本の輪で、両面とも単純か */
@@ -312,9 +312,16 @@ export class IncrementalMesh {
   /** 新しく作る三角形の、紙の面での頂点の並びの向き（取り込んだ網の多数決） */
   readonly forwSign: -1 | 1;
 
-  constructor(sigma: -1 | 1, forwSign: -1 | 1) {
+  /**
+   * @param from 複製のもと。頂点・三角形・辺の属性の表は、もとの挿入順のまま写す（三角網の書き出しの順が
+   *   これで決まる）。頂点の中身と三角形の頂点の配列は共有する
+   */
+  constructor(sigma: -1 | 1, forwSign: -1 | 1, from?: IncrementalMesh) {
     this.sigma = sigma;
     this.forwSign = forwSign;
+    this.vertices = new Map(from?.vertices);
+    this.triangles = new Map(from?.triangles);
+    this.edgeFlags = new Map(from?.edgeFlags);
   }
 
   // ── 頂点・三角形・辺の表 ──
@@ -1051,27 +1058,21 @@ export class IncrementalMesh {
    *   動かさない・群を変えないとき（頂点の追加と削除・三角形の差し替えだけのとき）に限る
    */
   clone(shareVertices = false): IncrementalMesh {
-    const copy = new IncrementalMesh(this.sigma, this.forwSign);
-    for (const [id, vertex] of this.vertices) {
-      copy.vertices.set(
-        id,
-        shareVertices
-          ? vertex
-          : {
-              ref: vertex.ref,
-              forw: copyPosition(vertex.forw),
-              bakw: copyPosition(vertex.bakw),
-              groups: [...vertex.groups]
-            }
-      );
+    const copy = new IncrementalMesh(this.sigma, this.forwSign, this);
+    if (!shareVertices) {
+      for (const [id, vertex] of this.vertices) {
+        copy.vertices.set(id, {
+          ref: vertex.ref,
+          forw: copyPosition(vertex.forw),
+          bakw: copyPosition(vertex.bakw),
+          groups: [...vertex.groups]
+        });
+      }
     }
-    // 三角形の頂点の配列は、作った後に書き換えないので、共有する
-    for (const [id, triangle] of this.triangles)
-      copy.triangles.set(id, triangle);
     for (const [id, owners] of this.byVertex)
       copy.byVertex.set(id, new Set(owners));
-    for (const [key, owners] of this.byEdge) copy.byEdge.set(key, [...owners]);
-    for (const [key, flags] of this.edgeFlags) copy.edgeFlags.set(key, flags);
+    // 辺の持ち主の配列は、複製した網の側で書き換えるので、1 本ずつ複製する（slice は、展開より速い）
+    for (const [key, owners] of this.byEdge) copy.byEdge.set(key, owners.slice());
     for (const id of this.bad) copy.bad.add(id);
     copy.boundarySimple = this.boundarySimple;
     copy.forbiddenBoundary = this.forbiddenBoundary;
