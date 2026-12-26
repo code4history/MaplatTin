@@ -11,6 +11,31 @@ import type { Edge } from "@maplat/transform";
  * （その点は凸包の内側の点で、辺は隣り合う凸包の頂点どうしになる）。
  */
 export function convexHullEdges(coordinates: readonly Position[]): Edge[] {
+  // 組み立ての試行は、同じ点群で何度も凸包の辺を求める。直近の入力と座標が 1 つも違わなければ、その結果を複製して返す
+  const flat = new Float64Array(coordinates.length * 2);
+  coordinates.forEach(([x, y], i) => {
+    flat[i * 2] = x;
+    flat[i * 2 + 1] = y;
+  });
+  const known = RECENT.find((entry) => sameCoordinates(entry.flat, flat));
+  if (known) return known.edges.map(([a, b]): Edge => [a, b]);
+  const edges = computeConvexHullEdges(coordinates);
+  RECENT.unshift({ flat, edges });
+  if (RECENT.length > RECENT_LIMIT) RECENT.pop();
+  return edges.map(([a, b]): Edge => [a, b]);
+}
+
+/** 直近に求めた凸包の辺（入力の座標と結果）。面ごと・試行ごとの呼び出しが、同じ点群を繰り返し渡す。 */
+const RECENT: { flat: Float64Array; edges: Edge[] }[] = [];
+const RECENT_LIMIT = 4;
+
+function sameCoordinates(a: Float64Array, b: Float64Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+function computeConvexHullEdges(coordinates: readonly Position[]): Edge[] {
   // 同じ座標の点は、最初の添字だけを使う。座標の順に並べて（同じ座標は添字の順に並ぶ）、隣り合う点と比べる
   const all = coordinates.map(([x, y], i) => ({ i, x, y }));
   const ordered = [...all].sort((a, b) => a.x - b.x || a.y - b.y);
