@@ -11,23 +11,23 @@ import type { Edge } from "@maplat/transform";
  * （その点は凸包の内側の点で、辺は隣り合う凸包の頂点どうしになる）。
  */
 export function convexHullEdges(coordinates: readonly Position[]): Edge[] {
-  // 同じ座標の点を除く（座標を文字列にせず、数のまま引く）
-  const seen = new Map<number, Set<number>>();
-  const items: { i: number; x: number; y: number }[] = [];
-  coordinates.forEach(([x, y], i) => {
-    let ys = seen.get(x);
-    if (!ys) seen.set(x, (ys = new Set()));
-    if (ys.has(y)) return;
-    ys.add(y);
-    items.push({ i, x, y });
-  });
+  // 同じ座標の点は、最初の添字だけを使う。座標の順に並べて（同じ座標は添字の順に並ぶ）、隣り合う点と比べる
+  const all = coordinates.map(([x, y], i) => ({ i, x, y }));
+  const ordered = [...all].sort((a, b) => a.x - b.x || a.y - b.y);
+  const duplicate = new Uint8Array(all.length);
+  const sorted: typeof all = [];
+  for (const item of ordered) {
+    const last = sorted[sorted.length - 1];
+    if (last && last.x === item.x && last.y === item.y) duplicate[item.i] = 1;
+    else sorted.push(item);
+  }
+  const items = all.filter(({ i }) => !duplicate[i]);
   if (items.length < 3) return [];
 
   const turn = (a: (typeof items)[number], b: (typeof items)[number], c: (typeof items)[number]) =>
     orient2d(a.x, a.y, b.x, b.y, c.x, c.y);
 
   // 凸包の頂点（一直線上の点を含まない）を単調鎖で求める
-  const sorted = [...items].sort((a, b) => a.x - b.x || a.y - b.y);
   const chain = (points: typeof sorted) => {
     const out: typeof sorted = [];
     for (const p of points) {
