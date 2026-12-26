@@ -6,7 +6,8 @@ import { forEachOverlapCandidate } from "./overlap-sweep.ts";
 type VertexId = number | string;
 
 interface Item {
-  ids: string[];
+  /** 頂点の添字（`forw` の三角形の a・b・c） */
+  ids: [VertexId, VertexId, VertexId];
   /** 地理面での頂点（逆変換用の三角形） */
   g: Position[];
   /** 地理面での向き */
@@ -58,42 +59,49 @@ export function findHullCulprits(
   if (hull.length === 0) return [];
   const items: Item[] = forw.features.map((tri) => {
     const { a, b, c } = tri.properties!;
-    const g = [a.geom, b.geom, c.geom] as Position[];
+    const [ga, gb, gc] = [a.geom, b.geom, c.geom] as Position[];
     const [p, q, r] = tri.geometry!.coordinates[0];
-    const xs = g.map(([x]) => x);
-    const ys = g.map(([, y]) => y);
     const forwSign = Math.sign(orient2d(p[0], p[1], q[0], q[1], r[0], r[1]));
-    const bakwSign = Math.sign(orient2d(g[0][0], g[0][1], g[1][0], g[1][1], g[2][0], g[2][1]));
+    const bakwSign = Math.sign(orient2d(ga[0], ga[1], gb[0], gb[1], gc[0], gc[1]));
     return {
-      ids: [a.index, b.index, c.index].map(String),
-      g,
+      ids: [a.index, b.index, c.index],
+      g: [ga, gb, gc],
       sign: bakwSign,
       ratio: forwSign * bakwSign,
-      aux: [a.index, b.index, c.index].some(isAuxiliary),
-      minx: Math.min(...xs),
-      maxx: Math.max(...xs),
-      miny: Math.min(...ys),
-      maxy: Math.max(...ys)
+      aux: isAuxiliary(a.index) || isAuxiliary(b.index) || isAuxiliary(c.index),
+      minx: Math.min(ga[0], gb[0], gc[0]),
+      maxx: Math.max(ga[0], gb[0], gc[0]),
+      miny: Math.min(ga[1], gb[1], gc[1]),
+      maxy: Math.max(ga[1], gb[1], gc[1])
     };
   });
   // 向きの積が多数派と違うものを反転とする（面積 0 は積が 0 になる）
   const ratios = items.map((t) => t.ratio);
   const majority = ratios.reduce((sum, r) => sum + r, 0) < 0 ? -1 : 1;
 
-  // 凸包の辺に接する三角形
-  const triangleKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  const adjacent = new Map<string, number[]>();
+  // 凸包の辺に接する三角形。辺は、頂点の添字に振った番号の組を、1 つの整数にして引く
+  // （添字は数か "e12"・"b3" の形の文字列で、数と文字列が同じ綴りになることは無い）
+  const numberOf = new Map<VertexId, number>();
+  for (const { ids } of items) for (const id of ids) if (!numberOf.has(id)) numberOf.set(id, numberOf.size);
+  const width = numberOf.size;
+  const edgeKey = (a: number, b: number) => (a < b ? a * width + b : b * width + a);
+  const adjacent = new Map<number, number[]>();
   items.forEach((item, t) => {
     for (let k = 0; k < 3; k++) {
-      const key = triangleKey(item.ids[k], item.ids[(k + 1) % 3]);
+      const key = edgeKey(numberOf.get(item.ids[k])!, numberOf.get(item.ids[(k + 1) % 3])!);
       const list = adjacent.get(key);
       if (list) list.push(t);
       else adjacent.set(key, [t]);
     }
   });
-  const hullKey = ([a, b]: Edge) => triangleKey(String(pointIndices[a]), String(pointIndices[b]));
+  /** 凸包の辺に接する三角形（三角網に無い頂点を持つ辺には、接する三角形が無い） */
+  const adjacentTo = ([a, b]: Edge): number[] => {
+    const u = numberOf.get(pointIndices[a]);
+    const v = numberOf.get(pointIndices[b]);
+    return (u !== undefined && v !== undefined ? adjacent.get(edgeKey(u, v)) : undefined) ?? [];
+  };
   const hullTriangles = new Set<number>();
-  for (const edge of hull) for (const t of adjacent.get(hullKey(edge)) ?? []) hullTriangles.add(t);
+  for (const edge of hull) for (const t of adjacentTo(edge)) hullTriangles.add(t);
   const relevant = (t: number) => items[t].aux || hullTriangles.has(t);
 
   const bad = new Set<number>();
@@ -109,11 +117,11 @@ export function findHullCulprits(
   });
   if (bad.size === 0) return [];
 
-  const direct = hull.filter((edge) => (adjacent.get(hullKey(edge)) ?? []).some((t) => bad.has(t)));
+  const direct = hull.filter((edge) => adjacentTo(edge).some((t) => bad.has(t)));
   if (direct.length > 0) return direct;
 
   const touched = new Set<string>();
-  for (const t of bad) for (const id of items[t].ids) if (!id.startsWith("b")) touched.add(id);
+  for (const t of bad) for (const id of items[t].ids) if (!isAuxiliary(id)) touched.add(String(id));
   return hull.filter(
     ([a, b]) => touched.has(String(pointIndices[a])) || touched.has(String(pointIndices[b]))
   );
