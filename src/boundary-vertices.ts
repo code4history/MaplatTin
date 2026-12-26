@@ -469,8 +469,26 @@ function checkAndAdjustVerticesN(
   // 点が辺の上か外にあった辺の両端（余裕を取るときに、外へ出す頂点）
   const touched = new Array<boolean>(N).fill(false);
 
+  // 辺の x の範囲（座標が全部有限のときだけ。有限でない座標は、今までどおり firstSegmentIntersection に渡す）
+  const [cx, cy] = centroid.bakw;
+  const finiteSide = vertices.map((vertex, i) => {
+    const [ax, ay] = vertex.bakw;
+    const [bx, by] = vertices[(i + 1) % N].bakw;
+    return Number.isFinite(ax) && Number.isFinite(ay) && Number.isFinite(bx) && Number.isFinite(by);
+  });
+  const sideMin = vertices.map((vertex, i) => Math.min(vertex.bakw[0], vertices[(i + 1) % N].bakw[0]));
+  const sideMax = vertices.map((vertex, i) => Math.max(vertex.bakw[0], vertices[(i + 1) % N].bakw[0]));
+  const centroidFinite = Number.isFinite(cx) && Number.isFinite(cy);
+
   for (const node of allPoints) {
+    const [nx, ny] = node.bakw;
+    // 中心から点への線分と、x の範囲がまったく重ならない辺は、交わらない（firstSegmentIntersection も、
+    // 同じ判定で null を返す）ので、渡さない
+    const separable = centroidFinite && Number.isFinite(nx) && Number.isFinite(ny);
+    const rayMin = Math.min(cx, nx);
+    const rayMax = Math.max(cx, nx);
     for (let i = 0; i < N; i++) {
+      if (separable && finiteSide[i] && (sideMax[i] < rayMin || rayMax < sideMin[i])) continue;
       const j = (i + 1) % N;
       const intersectPt = firstSegmentIntersection(
         vertices[i].bakw,
@@ -666,6 +684,19 @@ function calculateVerticesCore(
 
   const edgeVertices: VertexPosition[] = [];
 
+  // 区分ごとの、区分に入る点（点の順のまま）。点は、自分の方向の区分とその両隣だけが候補になる
+  // （区分の幅は 10°で、許す誤差は 1e-9° なので、ほかの区分に入ることは無い）
+  const inBins: GcpInfo[][] = Array.from({ length: 36 }, () => []);
+  for (const g of gcpInfos) {
+    if (g.forwDist === 0) continue;
+    const home = Math.floor(g.angleDeg / 10);
+    for (const step of [-1, 0, 1]) {
+      const bin = (((home + step) % 36) + 36) % 36;
+      const rel = ((g.angleDeg - bin * 10) % 360 + 360) % 360;
+      if (rel < 10 + BIN_EDGE_TOLERANCE_DEG || rel > 360 - BIN_EDGE_TOLERANCE_DEG) inBins[bin].push(g);
+    }
+  }
+
   for (let bin = 0; bin < 36; bin++) {
     if (cornerBins.has(bin) || params.ring?.skipBins?.has(bin)) continue;
 
@@ -674,11 +705,7 @@ function calculateVerticesCore(
     // 両側の区分に入れる。片側にだけ入れると、GCP が対称に並んでいても補助頂点が対称にならない
     // （真東の点を含む区分は点を通る方向になり、反対側の区分は中心の方向になる）。
     // 中心と一致する点は方向を持たないので、どの区分にも入れない。
-    const inBin = gcpInfos.filter((g) => {
-      if (g.forwDist === 0) return false;
-      const rel = ((g.angleDeg - binStart) % 360 + 360) % 360;
-      return rel < 10 + BIN_EDGE_TOLERANCE_DEG || rel > 360 - BIN_EDGE_TOLERANCE_DEG;
-    });
+    const inBin = inBins[bin];
 
     let forwEdge: Position | null = null;
 
