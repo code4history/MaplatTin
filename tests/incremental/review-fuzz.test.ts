@@ -1,4 +1,5 @@
 // レビュー用の乱数の編集（帯に触れる編集・凸包の頂点・必須エッジを含む）。毎回、網の全部を kinks で数え直す。
+import { atan2 } from "../../src/trig.ts";
 import { describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
 import type { Position } from "geojson";
@@ -338,11 +339,12 @@ describe("レビュー: 乱数の編集", () => {
               const sameRing = fc.vertices_points!.length === compiled.vertices_points!.length;
               bump(sameRing ? "帯:輪の数が全部組み直しと同じ" : "帯:輪の数が違う");
               if (fc.strict_status !== "strict") bump("帯:全部組み直しは strict でない（局所は strict）");
-              // verticesParams は、vertices_points と centroid から同じ式で出るか
+              // verticesParams は、vertices_points と centroid から同じ式で出るか（角は製品と同じ atan2 で求める。
+              // Math.atan2 は CPU によって末尾の 1 ビットが違う）
               const vp = patch.verticesParams!;
               compiled.vertices_points!.forEach(([f, b], i) => {
-                const af = Math.atan2(f[0] - patch.centroid!.forw[0], f[1] - patch.centroid!.forw[1]);
-                const ab = Math.atan2(b[0] - patch.centroid!.bakw[0], b[1] - patch.centroid!.bakw[1]);
+                const af = atan2(f[0] - patch.centroid!.forw[0], f[1] - patch.centroid!.forw[1]);
+                const ab = atan2(b[0] - patch.centroid!.bakw[0], b[1] - patch.centroid!.bakw[1]);
                 if (vp[0][i] !== af || vp[1][i] !== ab) note("verticesParams が式と違う");
               });
               if (JSON.stringify(compiled.vertices_params) !== JSON.stringify(vp)) note("compiled.vertices_params が patch と違う");
