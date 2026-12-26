@@ -141,9 +141,9 @@ type Triangle = [number, number, number];
 export declare class IncrementalMesh {
     readonly vertices: Map<number, MeshVertex>;
     readonly triangles: Map<number, Triangle>;
-    /** 頂点 → その頂点を持つ三角形 */
+    /** 頂点 → その頂点を持つ三角形（書き換えるときは {@link ownersOfVertex} を通す） */
     readonly byVertex: Map<number, Set<number>>;
-    /** 辺 → その辺を持つ三角形（1 つなら網の外周の辺） */
+    /** 辺 → その辺を持つ三角形（1 つなら網の外周の辺。書き換えるときは {@link ownersOfEdge} を通す） */
     readonly byEdge: Map<number, number[]>;
     /** 辺の属性（{@link EDGE_REQUIRED}・{@link EDGE_HULL}・{@link EDGE_PROTECT} の和） */
     readonly edgeFlags: Map<number, number>;
@@ -158,11 +158,24 @@ export declare class IncrementalMesh {
     revision: number;
     private nextVertex;
     private nextTriangle;
+    /**
+     * この網だけが持つ（複製と共有していない）`byVertex`・`byEdge` の中身。複製は、表の中身（Set・配列）を
+     * 写さずに共有し、書き換えるときに、持ち主の網が自分の分を複製する（{@link clone}）。
+     */
+    private owned;
     /** 網の向き（紙の面の向きの符号 × 地理面の向きの符号） */
     readonly sigma: -1 | 1;
     /** 新しく作る三角形の、紙の面での頂点の並びの向き（取り込んだ網の多数決） */
     readonly forwSign: -1 | 1;
-    constructor(sigma: -1 | 1, forwSign: -1 | 1);
+    /**
+     * @param from 複製のもと。頂点・三角形・辺の属性の表は、もとの挿入順のまま写す（三角網の書き出しの順が
+     *   これで決まる）。頂点の中身と三角形の頂点の配列は共有する
+     */
+    constructor(sigma: -1 | 1, forwSign: -1 | 1, from?: IncrementalMesh);
+    /** 頂点の持ち主の Set を、書き換えてよい形で返す（複製と共有していれば、先に複製する）。 */
+    private ownersOfVertex;
+    /** 辺の持ち主の配列を、書き換えてよい形で返す（複製と共有していれば、先に複製する）。 */
+    private ownersOfEdge;
     addVertex(ref: VertexRef, forw: Position, bakw: Position, groups?: number[]): number;
     /** 三角形を 1 つも持たない頂点を消す。 */
     dropVertex(id: number): void;
